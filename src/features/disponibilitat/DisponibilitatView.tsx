@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react";
 import { Info, Search } from "lucide-react";
+import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { Dialog } from "@/components/ui/Dialog";
 import { Input } from "@/components/ui/Input";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { MonthBar } from "@/components/layout/MonthBar";
@@ -9,6 +11,14 @@ import { DAYNAME, monthKey, shiftMonth, slotsOfMonth } from "@/lib/dates";
 import { isAbsent } from "@/lib/planning";
 import { useDb } from "@/store/db";
 import { STATUS_RANK, type Occurrence } from "@/types";
+
+/** A pending "mark unavailable" confirmation for an already-assigned day. */
+interface Confirm {
+  pid: string;
+  occKey: string;
+  nom: string;
+  when: string;
+}
 
 function firstOfThisMonth() {
   const d = new Date();
@@ -19,10 +29,13 @@ function firstOfThisMonth() {
 export function DisponibilitatView() {
   const people = useDb((s) => s.people);
   const monthAvail = useDb((s) => s.monthAvail);
+  const plan = useDb((s) => s.plan);
   const toggleOffMonth = useDb((s) => s.toggleOffMonth);
+  const unseatPerson = useDb((s) => s.unseatPerson);
 
   const [month, setMonth] = useState<Date>(firstOfThisMonth);
   const [query, setQuery] = useState("");
+  const [confirm, setConfirm] = useState<Confirm | null>(null);
 
   const occs = useMemo(() => slotsOfMonth(month), [month]);
   const mk = monthKey(month);
@@ -48,9 +61,13 @@ export function DisponibilitatView() {
         <Info className="size-4 mt-0.5 shrink-0" aria-hidden />
         <p>
           Marca qui <strong className="font-semibold">no pot</strong> en una data
-          concreta del mes. Les franges bloquejades de forma fixa surten en gris
-          i les d'un <strong className="font-semibold">període d'absència</strong>{" "}
-          en taronja — totes dues s'editen al perfil del germà/ana.
+          concreta del mes (surt en taronja). Les franges bloquejades de forma
+          fixa surten en gris i els{" "}
+          <strong className="font-semibold">períodes d'absència</strong> en
+          vermell — totes dues s'editen al perfil del germà/ana. En{" "}
+          <strong className="font-semibold">blau</strong>, els dies en què ja
+          està assignat: si hi fas clic el podràs marcar com a no disponible i es
+          traurà de l'assignació.
         </p>
       </div>
 
@@ -58,6 +75,7 @@ export function DisponibilitatView() {
         month={month}
         onPrev={() => setMonth((m) => shiftMonth(m, -1))}
         onNext={() => setMonth((m) => shiftMonth(m, 1))}
+        onPick={setMonth}
         right={
           <div className="w-60">
             <Input
@@ -80,6 +98,9 @@ export function DisponibilitatView() {
               <th className="text-left font-semibold text-[11px] uppercase tracking-wider text-text-muted px-4 py-2.5">
                 Dates del mes
               </th>
+              <th className="text-center font-semibold text-[11px] uppercase tracking-wider text-text-muted px-4 py-2.5 w-28">
+                Total dies
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -101,20 +122,36 @@ export function DisponibilitatView() {
                       const absent = isAbsent(p, o.dateObj);
                       const off = monthAvail[mk]?.[p.id]?.includes(o.key);
                       const locked = fixed || absent;
+                      const assigned =
+                        !locked && !off && (plan[o.key]?.includes(p.id) ?? false);
                       return (
                         <button
                           key={o.key}
                           type="button"
                           disabled={locked}
-                          onClick={() =>
-                            !locked && toggleOffMonth(mk, p.id, o.key)
-                          }
+                          onClick={() => {
+                            if (locked) return;
+                            if (assigned) {
+                              setConfirm({
+                                pid: p.id,
+                                occKey: o.key,
+                                nom: p.nom,
+                                when: `${o.label} ${o.dateNum} · ${o.time}`,
+                              });
+                            } else {
+                              toggleOffMonth(mk, p.id, o.key);
+                            }
+                          }}
                           title={`${o.label} ${o.dateNum} · ${o.time}${
                             fixed
                               ? " (bloqueig fix)"
                               : absent
                                 ? " (període d'absència)"
-                                : ""
+                                : assigned
+                                  ? " (assignat · clic per marcar no disponible)"
+                                  : off
+                                    ? " (no disponible)"
+                                    : ""
                           }`}
                           className={cn(
                             "text-[11px] leading-none px-1.5 py-1 rounded-md border transition-colors",
@@ -122,13 +159,17 @@ export function DisponibilitatView() {
                               "bg-surface-2 border-border text-text-subtle line-through cursor-not-allowed",
                             absent &&
                               !fixed &&
-                              "bg-warning-soft border-[var(--warning)]/30 text-warning line-through cursor-not-allowed",
+                              "bg-danger-soft border-[var(--danger)]/30 text-danger line-through cursor-not-allowed",
                             !locked &&
                               off &&
-                              "bg-danger-soft border-[var(--danger)]/40 text-danger line-through",
+                              "bg-warning-soft border-[var(--warning)]/40 text-warning line-through",
+                            !locked &&
+                              assigned &&
+                              "bg-info-soft border-info text-info font-medium hover:bg-[var(--info)]/15",
                             !locked &&
                               !off &&
-                              "bg-surface border-border text-text-muted hover:border-danger hover:text-danger",
+                              !assigned &&
+                              "bg-surface border-border text-text-muted hover:border-warning hover:text-warning",
                           )}
                         >
                           {dotLabel(o)}
@@ -137,11 +178,14 @@ export function DisponibilitatView() {
                     })}
                   </div>
                 </td>
+                <td className="px-4 py-2.5 text-center tabular-nums font-medium text-[13px]">
+                  {Object.keys(plan).filter((k) => k.startsWith(mk) && plan[k].includes(p.id)).length}
+                </td>
               </tr>
             ))}
             {rows.length === 0 && (
               <tr>
-                <td colSpan={2} className="px-4 py-16 text-center text-text-muted">
+                <td colSpan={3} className="px-4 py-16 text-center text-text-muted">
                   Cap germà/ana coincideix amb la cerca.
                 </td>
               </tr>
@@ -149,6 +193,38 @@ export function DisponibilitatView() {
           </tbody>
         </table>
       </Card>
+
+      <Dialog
+        open={!!confirm}
+        onOpenChange={(o) => !o && setConfirm(null)}
+        title="Marcar com a no disponible?"
+        description={confirm ? `${confirm.nom} · ${confirm.when}` : undefined}
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setConfirm(null)}>
+              Cancel·lar
+            </Button>
+            <Button
+              variant="danger"
+              onClick={() => {
+                if (!confirm) return;
+                toggleOffMonth(mk, confirm.pid, confirm.occKey);
+                unseatPerson(confirm.occKey, confirm.pid);
+                setConfirm(null);
+              }}
+            >
+              Marcar i treure del pla
+            </Button>
+          </>
+        }
+      >
+        <p className="text-[13px] text-text-muted">
+          Aquest germà/ana està{" "}
+          <strong className="text-text font-medium">assignat</strong> aquest dia.
+          Si el marques com a no disponible, es traurà de l'assignació d'aquell
+          dia.
+        </p>
+      </Dialog>
     </div>
   );
 }
