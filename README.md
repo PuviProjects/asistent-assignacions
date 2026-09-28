@@ -87,7 +87,7 @@ src/
   lib/
     planning.ts      # motor d'assignació (funcions pures) + tests
     dates.ts         # definició de torns setmanals i utilitats de dates
-    seed.ts          # dades inicials
+    seed.ts          # base de dades inicial (buida)
   store/db.ts        # store Zustand + persistència
   types.ts           # model de domini i metadades d'estatus
   components/        # UI (layout, tema, primitives)
