@@ -23,10 +23,12 @@ import {
   sortSlotDefs,
 } from "@/lib/dates";
 import {
+  locationNames,
   makeSlot,
   nextMonthKey,
   sameLayout,
   scheduleFor,
+  sortLocations,
   sortSchedules,
   splitTime,
 } from "@/lib/schedule";
@@ -47,6 +49,8 @@ interface DraftRow {
   day: number;
   start: string;
   end: string;
+  /** "" = no location. */
+  locationId: string;
 }
 
 function newSlotId(): string {
@@ -56,7 +60,16 @@ function newSlotId(): string {
 function toDraft(slots: SlotDef[]): DraftRow[] {
   return sortSlotDefs(slots).map((s) => {
     const [start, end] = splitTime(s);
-    return { key: s.id, id: s.id, origDay: s.day, newId: newSlotId(), day: s.day, start, end };
+    return {
+      key: s.id,
+      id: s.id,
+      origDay: s.day,
+      newId: newSlotId(),
+      day: s.day,
+      start,
+      end,
+      locationId: s.locationId ?? "",
+    };
   });
 }
 
@@ -67,20 +80,38 @@ function toDraft(slots: SlotDef[]): DraftRow[] {
  */
 function fromDraft(rows: DraftRow[]): SlotDef[] {
   return rows.map((r) =>
-    makeSlot(r.id && r.day === r.origDay ? r.id : r.newId, r.day, r.start, r.end),
+    makeSlot(
+      r.id && r.day === r.origDay ? r.id : r.newId,
+      r.day,
+      r.start,
+      r.end,
+      r.locationId || undefined,
+    ),
   );
 }
 
 function rowError(r: DraftRow, rows: DraftRow[]): string | null {
   if (!r.start || !r.end) return "Indica l'hora d'inici i de fi";
   if (r.start >= r.end) return "L'hora de fi ha de ser posterior a la d'inici";
-  const dup = rows.find((o) => o !== r && o.day === r.day && o.start === r.start);
-  if (dup) return "Ja hi ha un torn aquest dia a la mateixa hora";
+  const dup = rows.find(
+    (o) =>
+      o !== r && o.day === r.day && o.start === r.start && o.locationId === r.locationId,
+  );
+  if (dup)
+    return r.locationId
+      ? "Ja hi ha un torn aquest dia a la mateixa hora en aquest lloc"
+      : "Ja hi ha un torn aquest dia a la mateixa hora (tria un lloc diferent per fer-ne un altre)";
   return null;
 }
 
 /** Read-only list of a layout's slots, grouped by weekday. */
-function LayoutSummary({ slots }: { slots: SlotDef[] }) {
+function LayoutSummary({
+  slots,
+  names,
+}: {
+  slots: SlotDef[];
+  names: Record<string, string>;
+}) {
   const byDay = WEEKDAYS.map((d) => ({
     day: d,
     slots: sortSlotDefs(slots).filter((s) => s.day === d),
@@ -99,6 +130,9 @@ function LayoutSummary({ slots }: { slots: SlotDef[] }) {
             {g.slots.map((s) => (
               <span key={s.id} className="text-[12px] text-text-muted tabular-nums">
                 {s.time} <span className="text-text-subtle">· {s.tag}</span>
+                {s.locationId && (
+                  <span className="text-text"> · {names[s.locationId] ?? "Lloc eliminat"}</span>
+                )}
               </span>
             ))}
           </div>
@@ -116,6 +150,9 @@ const TIME_INPUT = cn(
 
 export function WeeklyScheduleCard() {
   const schedules = useDb((s) => s.settings.weeklySchedules);
+  const locations = useDb((s) => s.settings.locations);
+  const names = locationNames({ locations });
+  const sortedLocations = sortLocations(locations);
   const plan = useDb((s) => s.plan);
   const scheduleWeeklyLayout = useDb((s) => s.scheduleWeeklyLayout);
   const cancelScheduledLayout = useDb((s) => s.cancelScheduledLayout);
@@ -171,7 +208,7 @@ export function WeeklyScheduleCard() {
   function addRow() {
     setDraft((rows) => [
       ...(rows ?? []),
-      { key: uid(), id: null, origDay: null, newId: newSlotId(), day: 1, start: "10:00", end: "12:00" },
+      { key: uid(), id: null, origDay: null, newId: newSlotId(), day: 1, start: "10:00", end: "12:00", locationId: "" },
     ]);
   }
 
@@ -236,7 +273,7 @@ export function WeeklyScheduleCard() {
                 : "des del principi"}
             </Badge>
           </div>
-          <LayoutSummary slots={current?.slots ?? []} />
+          <LayoutSummary names={names} slots={current?.slots ?? []} />
         </section>
 
         {/* Scheduled change */}
@@ -256,7 +293,7 @@ export function WeeklyScheduleCard() {
                 </Button>
               </div>
             </div>
-            <LayoutSummary slots={pending!.slots} />
+            <LayoutSummary names={names} slots={pending!.slots} />
           </section>
         )}
 
@@ -300,6 +337,25 @@ export function WeeklyScheduleCard() {
                       onChange={(e) => updateRow(r.key, { end: e.target.value })}
                       className={TIME_INPUT}
                     />
+                    {(sortedLocations.length > 0 || r.locationId) && (
+                      <div className="w-48">
+                        <Select
+                          aria-label="Lloc"
+                          value={r.locationId}
+                          onChange={(e) => updateRow(r.key, { locationId: e.target.value })}
+                        >
+                          <option value="">Sense lloc</option>
+                          {sortedLocations.map((l) => (
+                            <option key={l.id} value={l.id}>
+                              {l.name}
+                            </option>
+                          ))}
+                          {r.locationId && !names[r.locationId] && (
+                            <option value={r.locationId}>Lloc eliminat</option>
+                          )}
+                        </Select>
+                      </div>
+                    )}
                     <Button
                       variant="ghost"
                       size="icon"
@@ -387,7 +443,7 @@ export function WeeklyScheduleCard() {
                         {h.from ? monthLabel(parseMonthKey(h.from)) : "Des del principi"}
                         {until && ` → ${until}`}
                       </div>
-                      <LayoutSummary slots={h.slots} />
+                      <LayoutSummary names={names} slots={h.slots} />
                     </div>
                   );
                 })}

@@ -111,6 +111,7 @@ export function PersonInfoPanel({ pid, db, month, onClose }: PersonInfoPanelProp
                   )}
                 >
                   {o.label} {o.dateNum}
+                  {o.location && ` · ${o.location}`}
                 </span>
               ))}
             </div>

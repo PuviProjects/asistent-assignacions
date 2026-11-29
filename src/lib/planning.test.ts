@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Database, Person } from "@/types";
 import { defaultSettings, SEATS_PER_SLOT } from "@/types";
 import { slotsOfMonth } from "./dates";
+import { makeSlot, monthSlots } from "./schedule";
 import {
   autoAssignMonth,
   evaluate,
@@ -260,5 +261,53 @@ describe("strict monthly maximum per status", () => {
       const n = Object.values(plan).filter((s) => s.includes(p.id)).length;
       expect(n).toBeLessThanOrEqual(1);
     }
+  });
+});
+
+describe("parallel turns at different locations", () => {
+  /** Two places at the same Tuesday-morning time, plus an afternoon turn. */
+  function parallelDb(people: Person[], plan: Database["plan"] = {}): Database {
+    const d = db(people, plan);
+    d.settings.locations = [
+      { id: "A", name: "Plaça" },
+      { id: "B", name: "Estació" },
+    ];
+    d.settings.weeklySchedules = [
+      {
+        from: "",
+        slots: [
+          makeSlot("mA", 2, "09:00", "12:00", "A"),
+          makeSlot("mB", 2, "09:00", "12:00", "B"),
+          makeSlot("tA", 2, "16:00", "19:00", "A"),
+        ],
+      },
+    ];
+    return d;
+  }
+  const [mA, mB, tA] = monthSlots(parallelDb([]), MONTH);
+
+  it("emits one occurrence per location with its name", () => {
+    expect([mA.slotId, mB.slotId, tA.slotId]).toEqual(["mA", "mB", "tA"]);
+    expect(mA.location).toBe("Plaça");
+    expect(mB.location).toBe("Estació");
+    expect(mA.dateNum).toBe(mB.dateNum);
+  });
+
+  it("blocks the same person at two places at the same time", () => {
+    const x = person("x", { status: "PR" });
+    const d = parallelDb([x], { [mA.key]: ["x"] });
+    const ev = evaluate(d, x, mB, []);
+    expect(ev.ok).toBe(false);
+    expect(ev.hard).toContain("Ja és en un altre lloc a la mateixa hora");
+    // A manual double booking is flagged on the seat.
+    const both = parallelDb([x], { [mA.key]: ["x"], [mB.key]: ["x"] });
+    expect(seatFlags(both, mA, "x").some((f) => f.severity === "danger")).toBe(true);
+  });
+
+  it("parallel turns don't hide the real back-to-back turn", () => {
+    const x = person("x", { status: "PR" });
+    // Seated at place B in the morning; the afternoon at A is the next turn.
+    const d = parallelDb([x], { [mB.key]: ["x"] });
+    expect(evaluate(d, x, tA, []).hard).toContain("Ja fa el torn del costat");
   });
 });

@@ -54,7 +54,8 @@ export function DisponibilitatView() {
   }, [people, query]);
 
   function dotLabel(o: Occurrence) {
-    return `${DAYNAME[o.weekday]} ${o.dateNum}${o.tag === "matí" ? "m" : "t"}`;
+    const loc = o.location ? ` ${o.location.slice(0, 3)}` : "";
+    return `${DAYNAME[o.weekday]} ${o.dateNum}${o.tag === "matí" ? "m" : "t"}${loc}`;
   }
 
   return (
@@ -138,13 +139,13 @@ export function DisponibilitatView() {
                                 pid: p.id,
                                 occKey: o.key,
                                 nom: p.nom,
-                                when: `${o.label} ${o.dateNum} · ${o.time}`,
+                                when: `${o.label} ${o.dateNum} · ${o.time}${o.location ? ` · ${o.location}` : ""}`,
                               });
                             } else {
                               toggleOffMonth(mk, p.id, o.key);
                             }
                           }}
-                          title={`${o.label} ${o.dateNum} · ${o.time}${
+                          title={`${o.label} ${o.dateNum} · ${o.time}${o.location ? ` · ${o.location}` : ""}${
                             fixed
                               ? " (bloqueig fix)"
                               : absent

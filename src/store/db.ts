@@ -5,6 +5,7 @@ import {
   type Database,
   type Person,
   type Settings,
+  type Location,
   type SlotDef,
 } from "@/types";
 import { monthKey } from "@/lib/dates";
@@ -14,7 +15,13 @@ import {
   personById,
   strictCapReached,
 } from "@/lib/planning";
-import { cancelFrom, nextMonthKey, scheduleLayout, sortSchedules } from "@/lib/schedule";
+import {
+  cancelFrom,
+  locationInUse,
+  nextMonthKey,
+  scheduleLayout,
+  sortSchedules,
+} from "@/lib/schedule";
 import { seed, uid } from "@/lib/seed";
 
 /* =========================================================================
@@ -67,6 +74,12 @@ interface DbStore extends Database {
   scheduleWeeklyLayout: (slots: SlotDef[], from?: string) => void;
   /** Cancel the layout change scheduled for next month (if any). */
   cancelScheduledLayout: () => void;
+
+  /* ---- locations ---- */
+  addLocation: (input: Omit<Location, "id">) => void;
+  updateLocation: (id: string, input: Omit<Location, "id">) => void;
+  /** Remove a location. Refused (returns false) while any layout uses it. */
+  removeLocation: (id: string) => boolean;
 
   /* ---- whole-db ---- */
   exportDatabase: () => Database;
@@ -249,6 +262,36 @@ export const useDb = create<DbStore>()(
           },
         })),
 
+      addLocation: (input) =>
+        set((state) => ({
+          settings: {
+            ...state.settings,
+            locations: [...state.settings.locations, { id: "l" + uid().slice(1), ...input }],
+          },
+        })),
+
+      updateLocation: (id, input) =>
+        set((state) => ({
+          settings: {
+            ...state.settings,
+            locations: state.settings.locations.map((l) =>
+              l.id === id ? { ...l, ...input } : l,
+            ),
+          },
+        })),
+
+      removeLocation: (id) => {
+        const { settings } = get();
+        if (locationInUse(settings.weeklySchedules, id)) return false;
+        set({
+          settings: {
+            ...settings,
+            locations: settings.locations.filter((l) => l.id !== id),
+          },
+        });
+        return true;
+      },
+
       exportDatabase: () => {
         const { people, monthAvail, plan, settings } = get();
         return { people, monthAvail, plan, settings };
@@ -266,7 +309,7 @@ export const useDb = create<DbStore>()(
     }),
     {
       name: "planif-store",
-      version: 6,
+      version: 7,
       // Persist only the data, never the action functions.
       partialize: (state): Database => ({
         people: state.people,
@@ -296,6 +339,7 @@ function normalizeSettings(s: Partial<Settings> | undefined): Settings {
     statusPriority: { ...d.statusPriority, ...s?.statusPriority },
     statusTarget: { ...d.statusTarget, ...s?.statusTarget },
     statusStrictCap: { ...d.statusStrictCap, ...s?.statusStrictCap },
+    locations: s?.locations ?? d.locations,
     // Data from before versioned layouts was planned with the default layout,
     // so it becomes the "since the beginning" version.
     weeklySchedules: s?.weeklySchedules?.length

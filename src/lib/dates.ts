@@ -79,7 +79,11 @@ export function shiftMonth(month: Date, delta: number): Date {
 }
 
 /** All slot occurrences within the month of `d`, in chronological order. */
-export function slotsOfMonth(d: Date, defs: SlotDef[] = SLOT_DEFS): Occurrence[] {
+export function slotsOfMonth(
+  d: Date,
+  defs: SlotDef[] = SLOT_DEFS,
+  locationNames: Record<string, string> = {},
+): Occurrence[] {
   const y = d.getFullYear();
   const m = d.getMonth();
   const days = new Date(y, m + 1, 0).getDate();
@@ -103,6 +107,8 @@ export function slotsOfMonth(d: Date, defs: SlotDef[] = SLOT_DEFS): Occurrence[]
           label: s.label,
           time: s.time,
           tag: s.tag,
+          locationId: s.locationId,
+          location: s.locationId ? locationNames[s.locationId] : undefined,
           dateObj: dt,
           week,
         });
@@ -113,15 +119,24 @@ export function slotsOfMonth(d: Date, defs: SlotDef[] = SLOT_DEFS): Occurrence[]
 }
 
 /** Minutes since midnight of a slot's start time ("09:00–14:00" → 540). */
-export function startMinutes(s: SlotDef): number {
+export function startMinutes(s: Pick<SlotDef, "time">): number {
   const m = /^(\d{1,2}):(\d{2})/.exec(s.time);
   return m ? Number(m[1]) * 60 + Number(m[2]) : 0;
 }
 
-/** Slots ordered by weekday (Monday first) then start time. */
+/** Minutes since midnight of a slot's end time ("09:00–14:00" → 840). */
+export function endMinutes(s: Pick<SlotDef, "time">): number {
+  const m = /[–-]\s*(\d{1,2}):(\d{2})\s*$/.exec(s.time);
+  return m ? Number(m[1]) * 60 + Number(m[2]) : startMinutes(s);
+}
+
+/** Slots ordered by weekday (Monday first), start time, then location. */
 export function sortSlotDefs(defs: SlotDef[]): SlotDef[] {
   const dayIdx = (d: number) => (d + 6) % 7;
   return [...defs].sort(
-    (a, b) => dayIdx(a.day) - dayIdx(b.day) || startMinutes(a) - startMinutes(b),
+    (a, b) =>
+      dayIdx(a.day) - dayIdx(b.day) ||
+      startMinutes(a) - startMinutes(b) ||
+      (a.locationId ?? "").localeCompare(b.locationId ?? ""),
   );
 }

@@ -8,7 +8,7 @@ import { StatusPill } from "@/components/ui/StatusPill";
 import { SexMarker } from "@/components/ui/SexMarker";
 import { Avatar } from "@/components/ui/Avatar";
 import { monthKey } from "@/lib/dates";
-import { slotDefsFor, slotTag } from "@/lib/schedule";
+import { locationNames, slotDefsFor, slotTag } from "@/lib/schedule";
 import { useDb } from "@/store/db";
 import {
   SEX_LABEL,
@@ -23,6 +23,8 @@ const STATUS_OPTIONS: Status[] = ["PR", "AC", "AO", "PN"];
 export function HermanosView() {
   const people = useDb((s) => s.people);
   const schedules = useDb((s) => s.settings.weeklySchedules);
+  const locations = useDb((s) => s.settings.locations);
+  const names = useMemo(() => locationNames({ locations }), [locations]);
   // "Disponible" reflects the weekly layout in effect this month.
   const slotDefs = useMemo(
     () => slotDefsFor(schedules, monthKey(new Date())),
@@ -160,7 +162,7 @@ export function HermanosView() {
                             key={s.id}
                             className="text-[11px] bg-surface-2 text-text-muted border border-border rounded px-1.5 py-0.5 whitespace-nowrap"
                           >
-                            {slotTag(s)}
+                            {slotTag(s, names)}
                           </span>
                         ))}
                       </div>

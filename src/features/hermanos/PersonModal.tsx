@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/Button";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { DatePicker } from "@/components/ui/DatePicker";
 import { cn } from "@/lib/utils";
-import { relevantSlotDefs } from "@/lib/schedule";
+import { locationNames, relevantSlotDefs } from "@/lib/schedule";
 import { useDb, type PersonInput } from "@/store/db";
 import { STATUS_LABEL, type Person, type Status } from "@/types";
 
@@ -43,6 +43,8 @@ export function PersonModal({ open, onOpenChange, personId }: PersonModalProps) 
   const schedules = useDb((s) => s.settings.weeklySchedules);
   // Current layout plus any scheduled one, so upcoming slots can be blocked too.
   const slotDefs = useMemo(() => relevantSlotDefs(schedules), [schedules]);
+  const locations = useDb((s) => s.settings.locations);
+  const names = useMemo(() => locationNames({ locations }), [locations]);
 
   const editing = personId
     ? people.find((p) => p.id === personId)
@@ -182,6 +184,7 @@ export function PersonModal({ open, onOpenChange, personId }: PersonModalProps) 
                       {s.label} {s.tag}
                       <span className="ml-1.5 text-[11px] font-normal opacity-70 tabular-nums">
                         {s.time}
+                        {s.locationId && names[s.locationId] && ` · ${names[s.locationId]}`}
                       </span>
                     </button>
                   );

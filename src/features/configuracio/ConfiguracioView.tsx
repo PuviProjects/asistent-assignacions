@@ -7,6 +7,7 @@ import { StatusPill } from "@/components/ui/StatusPill";
 import { cn } from "@/lib/utils";
 import { useDb } from "@/store/db";
 import { WeeklyScheduleCard } from "./WeeklyScheduleCard";
+import { LocationsCard } from "./LocationsCard";
 import {
   defaultSettings,
   SEATS_MAX,
@@ -214,6 +215,8 @@ export function ConfiguracioView() {
           />
         </CardBody>
       </Card>
+
+      <LocationsCard />
 
       <WeeklyScheduleCard />
 
