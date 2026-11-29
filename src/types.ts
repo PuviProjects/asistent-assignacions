@@ -55,6 +55,19 @@ export interface Settings {
   statusPriority: Record<Status, number>;
   /** Orientative assignments per month, per status. */
   statusTarget: Record<Status, number>;
+  /**
+   * Versioned weekly slot layouts. Each version applies from its `from` month
+   * until the next version starts, so changing the layout never rewrites the
+   * structure of past (or current) months. Sorted by `from`, ascending.
+   */
+  weeklySchedules: WeeklySchedule[];
+}
+
+/** A weekly slot layout effective from a given month onwards. */
+export interface WeeklySchedule {
+  /** First month (`YYYY-MM`) it applies to. "" = since the beginning. */
+  from: string;
+  slots: SlotDef[];
 }
 
 /** Persisted application state. */
@@ -128,12 +141,23 @@ export const STATUS_TARGET: Record<Status, number> = {
   PN: 1,
 };
 
+/** Default weekly slot layout. `day` matches Date.getDay() (0 = Sunday). */
+export const DEFAULT_SLOT_DEFS: SlotDef[] = [
+  { id: "ma-mt", day: 2, label: "Dimarts", time: "09:00–14:00", tag: "matí" },
+  { id: "ta-mt", day: 2, label: "Dimarts", time: "16:00–20:00", tag: "tarda" },
+  { id: "di-vn", day: 5, label: "Divendres", time: "17:30–20:00", tag: "tarda" },
+  { id: "ma-ds", day: 6, label: "Dissabte", time: "09:00–13:00", tag: "matí" },
+];
+
 /** Factory defaults for the tunable planning parameters. */
 export function defaultSettings(): Settings {
   return {
     seatsPerSlot: SEATS_PER_SLOT,
     statusPriority: { ...STATUS_PRIORITY },
     statusTarget: { ...STATUS_TARGET },
+    weeklySchedules: [
+      { from: "", slots: DEFAULT_SLOT_DEFS.map((s) => ({ ...s })) },
+    ],
   };
 }
 

@@ -10,8 +10,8 @@ import {
   monthKey,
   parseMonthKey,
   prevMonthKey,
-  slotsOfMonth,
 } from "./dates";
+import { monthSlots } from "./schedule";
 
 /* =========================================================================
    ASSIGNMENT ENGINE
@@ -83,7 +83,7 @@ export function countThisMonth(db: Database, mk: string, pid: string): number {
 /** Week numbers (within the month of `d`) where a person is already seated. */
 export function assignedWeeks(db: Database, d: Date, pid: string): Set<number> {
   const weeks = new Set<number>();
-  for (const o of slotsOfMonth(d)) {
+  for (const o of monthSlots(db, d)) {
     if (getSeated(db, o.key).includes(pid)) weeks.add(o.week);
   }
   return weeks;
@@ -99,7 +99,7 @@ export function inAdjacentTurn(
   occ: Occurrence,
   pid: string,
 ): boolean {
-  const occs = slotsOfMonth(occ.dateObj);
+  const occs = monthSlots(db, occ.dateObj);
   const i = occs.findIndex((o) => o.key === occ.key);
   if (i < 0) return false;
   const prev = occs[i - 1];
@@ -117,7 +117,7 @@ export function wereTogetherLastMonth(
   a: string,
   b: string,
 ): boolean {
-  const occs = slotsOfMonth(parseMonthKey(prevMonthKey(d)));
+  const occs = monthSlots(db, parseMonthKey(prevMonthKey(d)));
   return occs.some((o) => {
     const s = getSeated(db, o.key);
     return s.includes(a) && s.includes(b);
@@ -132,7 +132,7 @@ export function daysSinceTogether(
   b: string,
   beforeDateNum: number,
 ): number {
-  const occs = slotsOfMonth(d);
+  const occs = monthSlots(db, d);
   let best = Infinity;
   for (const o of occs) {
     if (o.dateNum >= beforeDateNum) continue;
@@ -374,7 +374,7 @@ export function seatFlags(
   // are expected to serve often — only flagged for lower-target germans.
   if (person.status !== "PR") {
     const weekCounts = new Map<number, number>();
-    for (const o of slotsOfMonth(occ.dateObj)) {
+    for (const o of monthSlots(db, occ.dateObj)) {
       if (getSeated(db, o.key).includes(pid)) {
         weekCounts.set(o.week, (weekCounts.get(o.week) ?? 0) + 1);
       }
@@ -426,7 +426,7 @@ export function autoAssignMonth(
   db: Database,
   month: Date,
 ): Database["plan"] {
-  const occs = slotsOfMonth(month);
+  const occs = monthSlots(db, month);
   const seatsPerSlot = db.settings.seatsPerSlot;
   const plan: Database["plan"] = { ...db.plan };
   for (const o of occs) plan[o.key] = [...(plan[o.key] ?? [])];

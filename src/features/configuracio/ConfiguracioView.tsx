@@ -6,6 +6,7 @@ import { Dialog } from "@/components/ui/Dialog";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { cn } from "@/lib/utils";
 import { useDb } from "@/store/db";
+import { WeeklyScheduleCard } from "./WeeklyScheduleCard";
 import {
   defaultSettings,
   SEATS_MAX,
@@ -107,8 +108,11 @@ export function ConfiguracioView() {
   // A pending seats reduction awaiting confirmation (would drop people).
   const [pendingSeats, setPendingSeats] = useState<number | null>(null);
 
+  // The weekly layout has its own history and is not part of the reset.
+  const defaults = defaultSettings();
   const isDefault =
-    JSON.stringify(settings) === JSON.stringify(defaultSettings());
+    JSON.stringify([settings.seatsPerSlot, settings.statusPriority, settings.statusTarget]) ===
+    JSON.stringify([defaults.seatsPerSlot, defaults.statusPriority, defaults.statusTarget]);
 
   /** Slots and people that would be dropped by reducing to `n` seats. */
   function overflowFor(n: number) {
@@ -187,6 +191,8 @@ export function ConfiguracioView() {
           />
         </CardBody>
       </Card>
+
+      <WeeklyScheduleCard />
 
       <Card>
         <CardHeader

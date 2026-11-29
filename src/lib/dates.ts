@@ -1,16 +1,22 @@
-import type { Occurrence, SlotDef } from "@/types";
+import { DEFAULT_SLOT_DEFS, type Occurrence, type SlotDef } from "@/types";
 
 /* =========================================================================
    SLOT DEFINITIONS & DATE UTILITIES
    Migrated from the original planificador.html.
    ========================================================================= */
 
-/** Recurring weekly slots. `day` matches Date.getDay() (0 = Sunday). */
-export const SLOT_DEFS: SlotDef[] = [
-  { id: "ma-mt", day: 2, label: "Dimarts", time: "09:00–14:00", tag: "matí" },
-  { id: "ta-mt", day: 2, label: "Dimarts", time: "16:00–20:00", tag: "tarda" },
-  { id: "di-vn", day: 5, label: "Divendres", time: "17:30–20:00", tag: "tarda" },
-  { id: "ma-ds", day: 6, label: "Dissabte", time: "09:00–13:00", tag: "matí" },
+/** Default recurring weekly slots (see lib/schedule.ts for versioned layouts). */
+export const SLOT_DEFS: SlotDef[] = DEFAULT_SLOT_DEFS;
+
+/** Catalan weekday names indexed by Date.getDay() (0 = Sunday). */
+export const DAYNAME_LONG = [
+  "Diumenge",
+  "Dilluns",
+  "Dimarts",
+  "Dimecres",
+  "Dijous",
+  "Divendres",
+  "Dissabte",
 ];
 
 export const MONTHS_CA = [
@@ -73,16 +79,17 @@ export function shiftMonth(month: Date, delta: number): Date {
 }
 
 /** All slot occurrences within the month of `d`, in chronological order. */
-export function slotsOfMonth(d: Date): Occurrence[] {
+export function slotsOfMonth(d: Date, defs: SlotDef[] = SLOT_DEFS): Occurrence[] {
   const y = d.getFullYear();
   const m = d.getMonth();
   const days = new Date(y, m + 1, 0).getDate();
   const mk = monthKey(d);
   const out: Occurrence[] = [];
+  const ordered = sortSlotDefs(defs);
   for (let day = 1; day <= days; day++) {
     const dt = new Date(y, m, day);
     const wd = dt.getDay();
-    for (const s of SLOT_DEFS) {
+    for (const s of ordered) {
       if (s.day === wd) {
         // Week number within the month based on ISO weeks (Monday = start of week).
         const firstDow = new Date(y, m, 1).getDay(); // 0=Sun..6=Sat
@@ -103,4 +110,18 @@ export function slotsOfMonth(d: Date): Occurrence[] {
     }
   }
   return out;
+}
+
+/** Minutes since midnight of a slot's start time ("09:00–14:00" → 540). */
+export function startMinutes(s: SlotDef): number {
+  const m = /^(\d{1,2}):(\d{2})/.exec(s.time);
+  return m ? Number(m[1]) * 60 + Number(m[2]) : 0;
+}
+
+/** Slots ordered by weekday (Monday first) then start time. */
+export function sortSlotDefs(defs: SlotDef[]): SlotDef[] {
+  const dayIdx = (d: number) => (d + 6) % 7;
+  return [...defs].sort(
+    (a, b) => dayIdx(a.day) - dayIdx(b.day) || startMinutes(a) - startMinutes(b),
+  );
 }

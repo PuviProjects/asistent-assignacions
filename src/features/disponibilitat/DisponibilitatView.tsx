@@ -7,7 +7,8 @@ import { Input } from "@/components/ui/Input";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { MonthBar } from "@/components/layout/MonthBar";
 import { cn } from "@/lib/utils";
-import { DAYNAME, monthKey, shiftMonth, slotsOfMonth } from "@/lib/dates";
+import { DAYNAME, monthKey, shiftMonth } from "@/lib/dates";
+import { monthSlots } from "@/lib/schedule";
 import { isAbsent } from "@/lib/planning";
 import { useDb } from "@/store/db";
 import { STATUS_RANK, type Occurrence } from "@/types";
@@ -32,12 +33,13 @@ export function DisponibilitatView() {
   const plan = useDb((s) => s.plan);
   const toggleOffMonth = useDb((s) => s.toggleOffMonth);
   const unseatPerson = useDb((s) => s.unseatPerson);
+  const settings = useDb((s) => s.settings);
 
   const [month, setMonth] = useState<Date>(firstOfThisMonth);
   const [query, setQuery] = useState("");
   const [confirm, setConfirm] = useState<Confirm | null>(null);
 
-  const occs = useMemo(() => slotsOfMonth(month), [month]);
+  const occs = useMemo(() => monthSlots({ settings }, month), [settings, month]);
   const mk = monthKey(month);
 
   const rows = useMemo(() => {

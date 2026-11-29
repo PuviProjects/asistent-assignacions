@@ -12,7 +12,8 @@ import {
 } from "@/components/ui/DropdownMenu";
 import { MonthBar } from "@/components/layout/MonthBar";
 import { getSeated, slotWarnings } from "@/lib/planning";
-import { shiftMonth, slotsOfMonth, monthKey } from "@/lib/dates";
+import { shiftMonth, monthKey } from "@/lib/dates";
+import { monthSlots } from "@/lib/schedule";
 import { useDb } from "@/store/db";
 import type { Database } from "@/types";
 import { SlotCard } from "./SlotCard";
@@ -94,7 +95,7 @@ export function PlanificacioView() {
   const selectedSeatKey = selection?.type === "seat" ? selection.occKey : null;
   const selectedPid = selection?.type === "person" ? selection.pid : null;
 
-  const occs = useMemo(() => slotsOfMonth(month), [month]);
+  const occs = useMemo(() => monthSlots({ settings }, month), [settings, month]);
   const mk = monthKey(month);
 
   const kpis = useMemo(() => {
@@ -125,6 +126,15 @@ export function PlanificacioView() {
     }
     return [...map.entries()].sort((a, b) => a[0] - b[0]);
   }, [occs]);
+
+  // One column per weekday present in this month's layout (Monday first).
+  const weekdays = useMemo(
+    () =>
+      [...new Set(occs.map((o) => o.weekday))].sort(
+        (a, b) => ((a + 6) % 7) - ((b + 6) % 7),
+      ),
+    [occs],
+  );
 
   const selectedOcc = occs.find((o) => o.key === selectedSeatKey) ?? null;
 
@@ -233,7 +243,7 @@ export function PlanificacioView() {
         <div className="text-center py-20 text-text-muted">
           <h3 className="text-lg font-semibold text-text">Cap data aquest mes</h3>
           <p className="mt-1 text-sm">
-            No hi ha dimarts, divendres ni dissabtes configurats.
+            La distribució setmanal d'aquest mes no té cap torn configurat.
           </p>
         </div>
       ) : (
@@ -256,61 +266,31 @@ export function PlanificacioView() {
                 <div className="text-[11px] uppercase tracking-wider text-text-muted font-semibold mb-2.5 ml-0.5">
                   Setmana {week}
                 </div>
-                <div className="grid grid-cols-3 gap-3">
-                  {/* Col 1: Dimarts matí + tarda apilats */}
-                  <div className="flex flex-col gap-3">
-                    {weekOccs.filter((o) => o.weekday === 2).map((occ) => (
-                      <SlotCard
-                        key={occ.key}
-                        occ={occ}
-                        db={db}
-                        selected={selectedSeatKey === occ.key}
-                        selectedPid={selectedPid}
-                        onSelect={(k) => setSelection({ type: "seat", occKey: k })}
-                        onSelectPerson={(pid) =>
-                          setSelection({ type: "person", pid })
-                        }
-                        onRemove={unseatPerson}
-                        onMove={moveSeat}
-                      />
-                    ))}
-                  </div>
-                  {/* Col 2: Divendres */}
-                  <div className="flex flex-col gap-3">
-                    {weekOccs.filter((o) => o.weekday === 5).map((occ) => (
-                      <SlotCard
-                        key={occ.key}
-                        occ={occ}
-                        db={db}
-                        selected={selectedSeatKey === occ.key}
-                        selectedPid={selectedPid}
-                        onSelect={(k) => setSelection({ type: "seat", occKey: k })}
-                        onSelectPerson={(pid) =>
-                          setSelection({ type: "person", pid })
-                        }
-                        onRemove={unseatPerson}
-                        onMove={moveSeat}
-                      />
-                    ))}
-                  </div>
-                  {/* Col 3: Dissabte */}
-                  <div className="flex flex-col gap-3">
-                    {weekOccs.filter((o) => o.weekday === 6).map((occ) => (
-                      <SlotCard
-                        key={occ.key}
-                        occ={occ}
-                        db={db}
-                        selected={selectedSeatKey === occ.key}
-                        selectedPid={selectedPid}
-                        onSelect={(k) => setSelection({ type: "seat", occKey: k })}
-                        onSelectPerson={(pid) =>
-                          setSelection({ type: "person", pid })
-                        }
-                        onRemove={unseatPerson}
-                        onMove={moveSeat}
-                      />
-                    ))}
-                  </div>
+                <div
+                  className="grid gap-3"
+                  style={{
+                    gridTemplateColumns: `repeat(${weekdays.length}, minmax(0, 1fr))`,
+                  }}
+                >
+                  {weekdays.map((wd) => (
+                    <div key={wd} className="flex flex-col gap-3">
+                      {weekOccs.filter((o) => o.weekday === wd).map((occ) => (
+                        <SlotCard
+                          key={occ.key}
+                          occ={occ}
+                          db={db}
+                          selected={selectedSeatKey === occ.key}
+                          selectedPid={selectedPid}
+                          onSelect={(k) => setSelection({ type: "seat", occKey: k })}
+                          onSelectPerson={(pid) =>
+                            setSelection({ type: "person", pid })
+                          }
+                          onRemove={unseatPerson}
+                          onMove={moveSeat}
+                        />
+                      ))}
+                    </div>
+                  ))}
                 </div>
               </div>
             ))}
