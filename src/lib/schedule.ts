@@ -1,4 +1,4 @@
-import type { Database, Occurrence, SlotDef, WeeklySchedule } from "@/types";
+import type { Database, Location, Occurrence, Settings, SlotDef, WeeklySchedule } from "@/types";
 import { DEFAULT_SLOT_DEFS } from "@/types";
 import { DAYNAME_LONG, monthKey, shiftMonth, slotsOfMonth, sortSlotDefs } from "./dates";
 
@@ -39,7 +39,26 @@ export function slotDefsFor(schedules: WeeklySchedule[], mk: string): SlotDef[] 
 
 /** Occurrences of the month of `d`, using the layout in effect that month. */
 export function monthSlots(db: Pick<Database, "settings">, d: Date): Occurrence[] {
-  return slotsOfMonth(d, slotDefsFor(db.settings.weeklySchedules, monthKey(d)));
+  return slotsOfMonth(
+    d,
+    slotDefsFor(db.settings.weeklySchedules, monthKey(d)),
+    locationNames(db.settings),
+  );
+}
+
+/** id → name of every configured location. */
+export function locationNames(settings: Pick<Settings, "locations">): Record<string, string> {
+  return Object.fromEntries((settings.locations ?? []).map((l) => [l.id, l.name]));
+}
+
+/** Whether any layout version (history included) uses a location. */
+export function locationInUse(schedules: WeeklySchedule[], id: string): boolean {
+  return schedules.some((s) => s.slots.some((slot) => slot.locationId === id));
+}
+
+/** Locations sorted by name, for pickers. */
+export function sortLocations(locations: Location[]): Location[] {
+  return [...locations].sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /**
@@ -72,7 +91,7 @@ export function cancelFrom(
 export function sameLayout(a: SlotDef[], b: SlotDef[]): boolean {
   const norm = (xs: SlotDef[]) =>
     JSON.stringify(
-      sortSlotDefs(xs).map((s) => [s.id, s.day, s.label, s.time, s.tag]),
+      sortSlotDefs(xs).map((s) => [s.id, s.day, s.label, s.time, s.tag, s.locationId ?? ""]),
     );
   return norm(a) === norm(b);
 }
@@ -100,9 +119,10 @@ export function relevantSlotDefs(
 /** Short weekday name ("Dt", "Dv"…) for tags. */
 const DAY_SHORT = ["Dg", "Dl", "Dt", "Dc", "Dj", "Dv", "Ds"];
 
-/** Compact slot label, e.g. "Dt matí". */
-export function slotTag(s: SlotDef): string {
-  return `${DAY_SHORT[s.day]} ${s.tag}`;
+/** Compact slot label, e.g. "Dt matí" or "Dt matí · Plaça Major". */
+export function slotTag(s: SlotDef, names: Record<string, string> = {}): string {
+  const loc = s.locationId ? names[s.locationId] : undefined;
+  return `${DAY_SHORT[s.day]} ${s.tag}${loc ? ` · ${loc}` : ""}`;
 }
 
 /** Build a slot from its editable parts, deriving label and tag. */
@@ -111,6 +131,7 @@ export function makeSlot(
   day: number,
   start: string,
   end: string,
+  locationId?: string,
 ): SlotDef {
   const hour = Number(start.split(":")[0]);
   return {
@@ -119,6 +140,7 @@ export function makeSlot(
     label: DAYNAME_LONG[day],
     time: `${start}–${end}`,
     tag: hour < 14 ? "matí" : "tarda",
+    ...(locationId ? { locationId } : {}),
   };
 }
 

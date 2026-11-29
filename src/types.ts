@@ -35,9 +35,19 @@ export interface AbsenceRange {
   to: string;
 }
 
+/** A place where the stand is set up (e.g. a square or a station). */
+export interface Location {
+  id: string;
+  name: string;
+  /** Optional address or notes. */
+  address?: string;
+}
+
 /** A recurring weekly slot definition. */
 export interface SlotDef {
   id: SlotId;
+  /** Where it takes place. Several slots may share a time at different places. */
+  locationId?: string;
   /** Day of week, 0 = Sunday … 6 = Saturday (matches Date.getDay). */
   day: number;
   label: string;
@@ -67,6 +77,8 @@ export interface Settings {
    * structure of past (or current) months. Sorted by `from`, ascending.
    */
   weeklySchedules: WeeklySchedule[];
+  /** Places available to the weekly layout. */
+  locations: Location[];
 }
 
 /** A weekly slot layout effective from a given month onwards. */
@@ -99,6 +111,10 @@ export interface Occurrence {
   label: string;
   time: string;
   tag: SlotDef["tag"];
+  /** Location of the slot, if any. */
+  locationId?: string;
+  /** Location name, resolved for display. */
+  location?: string;
   dateObj: Date;
   /** 1-based week of the month. */
   week: number;
@@ -165,6 +181,7 @@ export function defaultSettings(): Settings {
     weeklySchedules: [
       { from: "", slots: DEFAULT_SLOT_DEFS.map((s) => ({ ...s })) },
     ],
+    locations: [],
   };
 }
 

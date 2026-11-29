@@ -38,7 +38,11 @@ export function SuggestionsPanel({ occ, db, onAssign }: SuggestionsPanelProps) {
   return (
     <Card className="flex flex-col max-h-[calc(100vh-10rem)]">
       <CardHeader
-        title={occ ? `${occ.label} ${occ.dateNum}` : "Suggeriments"}
+        title={
+          occ
+            ? `${occ.label} ${occ.dateNum}${occ.location ? ` · ${occ.location}` : ""}`
+            : "Suggeriments"
+        }
         description={occ?.time}
       />
       {!occ ? (

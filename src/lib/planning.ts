@@ -6,10 +6,12 @@ import {
   type Status,
 } from "@/types";
 import {
+  endMinutes,
   isoDate,
   monthKey,
   parseMonthKey,
   prevMonthKey,
+  startMinutes,
 } from "./dates";
 import { monthSlots } from "./schedule";
 
@@ -120,9 +122,31 @@ export function assignedWeeks(db: Database, d: Date, pid: string): Set<number> {
 }
 
 /**
- * Whether a person is seated in the turn immediately before or after `occ`
- * (occurrences are chronological). Used to forbid back-to-back turns for
- * everyone — including PR — regardless of week.
+ * Whether a person is seated in another turn that overlaps `occ` in time on
+ * the same day — i.e. at another location at the same time.
+ */
+export function inSimultaneousTurn(
+  db: Database,
+  occ: Occurrence,
+  pid: string,
+): boolean {
+  const a0 = startMinutes(occ);
+  const a1 = endMinutes(occ);
+  return monthSlots(db, occ.dateObj).some(
+    (o) =>
+      o.key !== occ.key &&
+      o.dateNum === occ.dateNum &&
+      startMinutes(o) < a1 &&
+      a0 < endMinutes(o) &&
+      getSeated(db, o.key).includes(pid),
+  );
+}
+
+/**
+ * Whether a person is seated in the turn immediately before or after `occ`.
+ * Turns are grouped into chronological time blocks (date + start time), so
+ * parallel turns at other locations don't hide the real previous/next turn.
+ * Used to forbid back-to-back turns for everyone — including PR.
  */
 export function inAdjacentTurn(
   db: Database,
@@ -130,13 +154,13 @@ export function inAdjacentTurn(
   pid: string,
 ): boolean {
   const occs = monthSlots(db, occ.dateObj);
-  const i = occs.findIndex((o) => o.key === occ.key);
+  const block = (o: Occurrence) => o.dateNum * 10000 + startMinutes(o);
+  const blocks = [...new Set(occs.map(block))].sort((x, y) => x - y);
+  const i = blocks.indexOf(block(occ));
   if (i < 0) return false;
-  const prev = occs[i - 1];
-  const next = occs[i + 1];
-  return (
-    (!!prev && getSeated(db, prev.key).includes(pid)) ||
-    (!!next && getSeated(db, next.key).includes(pid))
+  const near = new Set([blocks[i - 1], blocks[i + 1]]);
+  return occs.some(
+    (o) => near.has(block(o)) && getSeated(db, o.key).includes(pid),
   );
 }
 
@@ -202,7 +226,9 @@ export function evaluate(
   if (current.includes(cand.id)) hard.push("Ja és en aquesta assignació");
   if (!available(db, cand, occ)) hard.push("No disponible aquesta data");
   // No back-to-back turns for anyone (even PR), within or across weeks.
-  if (inAdjacentTurn(db, occ, cand.id)) hard.push("Ja fa el torn del costat");
+  if (inSimultaneousTurn(db, occ, cand.id))
+    hard.push("Ja és en un altre lloc a la mateixa hora");
+  else if (inAdjacentTurn(db, occ, cand.id)) hard.push("Ja fa el torn del costat");
   // Strict monthly maximum for the status (configurable): never exceeded.
   const capped = !current.includes(cand.id) && strictCapReached(db, cand, mk);
   if (capped) hard.push(strictCapReason(db, cand));
@@ -372,6 +398,9 @@ export function seatFlags(
 
   if (isAbsent(person, occ.dateObj)) {
     flags.push({ text: "Absent aquesta data", severity: "danger" });
+  }
+  if (inSimultaneousTurn(db, occ, pid)) {
+    flags.push({ text: "En un altre lloc a la mateixa hora", severity: "danger" });
   }
 
   const others = getSeated(db, occ.key)

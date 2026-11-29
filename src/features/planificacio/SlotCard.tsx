@@ -1,5 +1,5 @@
 import { useState, type DragEvent } from "react";
-import { AlertTriangle, GripVertical, Plus, X } from "lucide-react";
+import { AlertTriangle, GripVertical, MapPin, Plus, X } from "lucide-react";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { SexMarker } from "@/components/ui/SexMarker";
 import {
@@ -73,10 +73,18 @@ export function SlotCard({
             : "bg-surface-2 border-border",
         )}
       >
-        <span className="text-[13px] font-semibold">
-          {occ.label} {occ.dateNum}
+        <span className="min-w-0">
+          <span className="block text-[13px] font-semibold">
+            {occ.label} {occ.dateNum}
+          </span>
+          {occ.location && (
+            <span className="flex items-center gap-1 text-[11px] text-text-muted truncate">
+              <MapPin className="size-3 shrink-0" aria-hidden />
+              {occ.location}
+            </span>
+          )}
         </span>
-        <span className="text-[11px] text-text-muted">{occ.time}</span>
+        <span className="text-[11px] text-text-muted shrink-0 self-start">{occ.time}</span>
       </div>
 
       <div className="p-2 flex flex-col gap-1.5">
