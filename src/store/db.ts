@@ -1,8 +1,15 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { defaultSettings, type Database, type Person, type Settings } from "@/types";
+import {
+  defaultSettings,
+  type Database,
+  type Person,
+  type Settings,
+  type SlotDef,
+} from "@/types";
 import { monthKey } from "@/lib/dates";
 import { autoAssignMonth } from "@/lib/planning";
+import { cancelFrom, nextMonthKey, scheduleLayout, sortSchedules } from "@/lib/schedule";
 import { seed, uid } from "@/lib/seed";
 
 /* =========================================================================
@@ -46,6 +53,14 @@ interface DbStore extends Database {
    * the visible capacity.
    */
   setSeatsPerSlot: (n: number) => void;
+  /**
+   * Schedule a new weekly layout starting at `from` (default: next month).
+   * Layouts of earlier months are never modified; any version starting at or
+   * after `from` (e.g. a pending change) is replaced.
+   */
+  scheduleWeeklyLayout: (slots: SlotDef[], from?: string) => void;
+  /** Cancel the layout change scheduled for next month (if any). */
+  cancelScheduledLayout: () => void;
 
   /* ---- whole-db ---- */
   exportDatabase: () => Database;
@@ -188,6 +203,29 @@ export const useDb = create<DbStore>()(
           return { settings: { ...state.settings, seatsPerSlot: n }, plan };
         }),
 
+      scheduleWeeklyLayout: (slots, from) =>
+        set((state) => ({
+          settings: {
+            ...state.settings,
+            weeklySchedules: scheduleLayout(
+              state.settings.weeklySchedules,
+              from ?? nextMonthKey(),
+              slots,
+            ),
+          },
+        })),
+
+      cancelScheduledLayout: () =>
+        set((state) => ({
+          settings: {
+            ...state.settings,
+            weeklySchedules: cancelFrom(
+              state.settings.weeklySchedules,
+              nextMonthKey(),
+            ),
+          },
+        })),
+
       exportDatabase: () => {
         const { people, monthAvail, plan, settings } = get();
         return { people, monthAvail, plan, settings };
@@ -205,7 +243,7 @@ export const useDb = create<DbStore>()(
     }),
     {
       name: "planif-store",
-      version: 4,
+      version: 5,
       // Persist only the data, never the action functions.
       partialize: (state): Database => ({
         people: state.people,
@@ -234,6 +272,11 @@ function normalizeSettings(s: Partial<Settings> | undefined): Settings {
     seatsPerSlot: s?.seatsPerSlot ?? d.seatsPerSlot,
     statusPriority: { ...d.statusPriority, ...s?.statusPriority },
     statusTarget: { ...d.statusTarget, ...s?.statusTarget },
+    // Data from before versioned layouts was planned with the default layout,
+    // so it becomes the "since the beginning" version.
+    weeklySchedules: s?.weeklySchedules?.length
+      ? sortSchedules(s.weeklySchedules)
+      : d.weeklySchedules,
   };
 }
 

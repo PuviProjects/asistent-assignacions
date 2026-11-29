@@ -3,7 +3,7 @@ import { Card } from "@/components/ui/Card";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { SexMarker } from "@/components/ui/SexMarker";
 import { cn } from "@/lib/utils";
-import { slotsOfMonth } from "@/lib/dates";
+import { monthSlots } from "@/lib/schedule";
 import { available, getSeated, personById } from "@/lib/planning";
 import { STATUS_LABEL, type Database, type Occurrence } from "@/types";
 
@@ -49,7 +49,7 @@ export function PersonInfoPanel({ pid, db, month, onClose }: PersonInfoPanelProp
   const person = personById(db, pid);
   if (!person) return null;
 
-  const occs = slotsOfMonth(month);
+  const occs = monthSlots(db, month);
   const assigned: Occurrence[] = occs.filter((o) =>
     getSeated(db, o.key).includes(pid),
   );

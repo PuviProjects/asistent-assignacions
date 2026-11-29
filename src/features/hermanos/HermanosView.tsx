@@ -7,32 +7,27 @@ import { Card } from "@/components/ui/Card";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { SexMarker } from "@/components/ui/SexMarker";
 import { Avatar } from "@/components/ui/Avatar";
-import { SLOT_DEFS } from "@/lib/dates";
+import { monthKey } from "@/lib/dates";
+import { slotDefsFor, slotTag } from "@/lib/schedule";
 import { useDb } from "@/store/db";
 import {
   SEX_LABEL,
   STATUS_RANK,
   type Sex,
-  type SlotDef,
   type Status,
 } from "@/types";
 import { PersonModal } from "./PersonModal";
 
 const STATUS_OPTIONS: Status[] = ["PR", "AC", "AO", "PN"];
 
-const DAY_SHORT: Record<string, string> = {
-  Dimarts: "Dt",
-  Divendres: "Dv",
-  Dissabte: "Ds",
-};
-
-/** Compact slot label for tags, e.g. "Dt matí". */
-function slotTag(s: SlotDef): string {
-  return `${DAY_SHORT[s.label] ?? s.label} ${s.tag}`;
-}
-
 export function HermanosView() {
   const people = useDb((s) => s.people);
+  const schedules = useDb((s) => s.settings.weeklySchedules);
+  // "Disponible" reflects the weekly layout in effect this month.
+  const slotDefs = useMemo(
+    () => slotDefsFor(schedules, monthKey(new Date())),
+    [schedules],
+  );
 
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<Status | "">("");
@@ -131,7 +126,7 @@ export function HermanosView() {
           </thead>
           <tbody>
             {rows.map((p) => {
-              const availableSlots = SLOT_DEFS.filter(
+              const availableSlots = slotDefs.filter(
                 (s) => !p.fixedOff.includes(s.id),
               );
               return (
@@ -154,7 +149,7 @@ export function HermanosView() {
                   <td className="px-4 py-2.5">
                     {availableSlots.length === 0 ? (
                       <span className="text-text-subtle">Cap</span>
-                    ) : availableSlots.length === SLOT_DEFS.length ? (
+                    ) : availableSlots.length === slotDefs.length ? (
                       <span className="text-[11px] bg-success-soft text-success rounded px-1.5 py-0.5">
                         Totes
                       </span>
