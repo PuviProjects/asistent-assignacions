@@ -382,3 +382,47 @@ describe("availability is per time block, not per location", () => {
     expect(available(d, x, tA)).toBe(true);
   });
 });
+
+describe("couples (preferred partners) go together", () => {
+  const P = (id: string, sex: "H" | "D", status: Person["status"], pref: string[] = []) =>
+    person(id, { sex, status, pref });
+  const people = () => [
+    P("xavi", "H", "PR", ["rosa"]), P("rosa", "D", "PR", ["xavi"]),
+    P("joan", "H", "AO", ["marta"]), P("marta", "D", "AO", ["joan"]),
+    P("pr1", "H", "PR"), P("pr2", "D", "PR"), P("ac1", "H", "AC"), P("ac2", "D", "AC"),
+    P("ao1", "H", "AO"), P("ao2", "D", "AO"), P("ao3", "D", "AO"), P("ao4", "H", "AO"),
+  ];
+  const split = (plan: Database["plan"], a: string, b: string) =>
+    Object.values(plan).filter((s) => s.includes(a) !== s.includes(b)).length;
+
+  it("auto-assign never splits a couple when both can go", () => {
+    const plan = autoAssignMonth(db(people()), MONTH);
+    expect(split(plan, "xavi", "rosa")).toBe(0);
+    expect(split(plan, "joan", "marta")).toBe(0);
+    expect(Object.values(plan).some((s) => s.includes("joan") && s.includes("marta"))).toBe(true);
+  });
+
+  it("goes alone only when the partner can't", () => {
+    const ps = people();
+    ps.find((p) => p.id === "marta")!.fixedOff = ["ma-ds"];
+    const plan = autoAssignMonth(db(ps), MONTH);
+    for (const [k, s] of Object.entries(plan)) {
+      if (s.includes("joan") !== s.includes("marta")) expect(k).toContain("_ma-ds_");
+    }
+  });
+
+  it("a strict maximum still wins over going together", () => {
+    const d = db(people());
+    d.settings.statusStrictCap.AO = true;
+    const plan = autoAssignMonth(d, MONTH);
+    const n = (id: string) => Object.values(plan).filter((s) => s.includes(id)).length;
+    expect(n("joan")).toBeLessThanOrEqual(1);
+    expect(n("marta")).toBeLessThanOrEqual(1);
+  });
+
+  it("suggestions put the partner of someone seated first", () => {
+    const ps = people();
+    const d = db(ps, { [occ.key]: ["joan"] });
+    expect(suggestionsFor(d, occ)[0].person.id).toBe("marta");
+  });
+});

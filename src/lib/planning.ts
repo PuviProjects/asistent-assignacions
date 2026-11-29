@@ -488,14 +488,53 @@ export function seatFlags(
   return flags;
 }
 
-/** Ranked, valid candidate suggestions for an occurrence's open seat. */
+/** Whether `p` is a preferred partner (e.g. spouse) of anyone in `seated`. */
+export function isPartnerOfSeated(db: Database, p: Person, seated: string[]): boolean {
+  return seated.some((id) => {
+    const s = personById(db, id);
+    return !!s && arePreferred(s, p);
+  });
+}
+
+/**
+ * Whether `p` has a preferred partner, not seated in `occ`, who could do this
+ * turn (available, not in an adjacent or simultaneous turn).
+ */
+function partnerFreeFor(
+  db: Database,
+  p: Person,
+  occ: Occurrence,
+  current: string[],
+): boolean {
+  return (p.pref ?? []).some((id) => {
+    if (current.includes(id)) return false;
+    const partner = personById(db, id);
+    return (
+      !!partner &&
+      available(db, partner, occ) &&
+      !inAdjacentTurn(db, occ, id) &&
+      !inSimultaneousTurn(db, occ, id)
+    );
+  });
+}
+
+/**
+ * Ranked, valid candidate suggestions for an occurrence's open seat. The
+ * preferred partner of someone already seated always comes first: couples
+ * are meant to go together.
+ */
 export function suggestionsFor(db: Database, occ: Occurrence): Suggestion[] {
   const current = getSeated(db, occ.key);
   return db.people
     .filter((p) => !current.includes(p.id))
     .map((p) => ({ person: p, ev: evaluate(db, p, occ, current) }))
     .filter((x) => x.ev.ok)
-    .sort((a, b) => b.ev.score - a.ev.score);
+    .sort(
+      (a, b) =>
+        Number(isPartnerOfSeated(db, b.person, current)) -
+          Number(isPartnerOfSeated(db, a.person, current)) ||
+        b.ev.score - a.ev.score,
+    );
 }
 
 /**
@@ -546,6 +585,26 @@ export function autoAssignMonth(
       }
 
       if (!cands.length) break;
+      // Couples go together: once someone is seated, their preferred partner
+      // takes the next seat whenever every hard rule allows it (availability,
+      // adjacent turn, incompatibilities, baró, strict maximum). Soft
+      // penalties — monthly target, same/consecutive week — don't separate
+      // them; only a strict maximum can.
+      const partner = cands.find((c) => isPartnerOfSeated(db, c.person, current));
+      if (partner) {
+        plan[occ.key].push(partner.person.id);
+        continue;
+      }
+      // Don't send half of a couple alone when it can be avoided: someone
+      // whose partner can't join this turn (unavailable, or no seat left for
+      // both) is only picked if nobody else fits. Otherwise they'd go alone
+      // here and, through the back-to-back rule, often block the next turn
+      // they could have done together.
+      const splits = (p: Person) =>
+        (p.pref ?? []).length > 0 &&
+        !(seatsLeft >= 2 && partnerFreeFor(working, p, occ, current));
+      const keep = cands.filter((c) => !splits(c.person));
+      if (keep.length) cands = keep;
       plan[occ.key].push(cands[0].person.id);
     }
   }
