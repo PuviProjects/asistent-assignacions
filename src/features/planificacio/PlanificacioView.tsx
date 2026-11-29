@@ -11,7 +11,14 @@ import {
   DropdownTrigger,
 } from "@/components/ui/DropdownMenu";
 import { MonthBar } from "@/components/layout/MonthBar";
-import { getSeated, slotWarnings } from "@/lib/planning";
+import {
+  getSeated,
+  occMonthKey,
+  personById,
+  slotWarnings,
+  strictCapReached,
+  strictCapReason,
+} from "@/lib/planning";
 import { shiftMonth, monthKey } from "@/lib/dates";
 import { monthSlots } from "@/lib/schedule";
 import { useDb } from "@/store/db";
@@ -74,6 +81,35 @@ export function PlanificacioView() {
     () => ({ people, monthAvail, plan, settings }),
     [people, monthAvail, plan, settings],
   );
+
+  /** Toast why a strict monthly maximum refused a seat change. */
+  function explainCap(pid: string, mk: string) {
+    const p = personById(db, pid);
+    if (p && strictCapReached(db, p, mk)) {
+      toast.error(`No es pot assignar ${p.nom}`, strictCapReason(db, p));
+      return true;
+    }
+    return false;
+  }
+
+  function handleSeat(occKey: string, pid: string) {
+    if (!seatPerson(occKey, pid) && !explainCap(pid, occMonthKey(occKey))) {
+      toast.error("No s'ha pogut assignar");
+    }
+  }
+
+  function handleMove(
+    from: { occKey: string; pid: string },
+    to: { occKey: string; pid?: string },
+  ) {
+    if (moveSeat(from, to)) return;
+    const fromMk = occMonthKey(from.occKey);
+    const toMk = occMonthKey(to.occKey);
+    if (fromMk !== toMk) {
+      if (explainCap(from.pid, toMk)) return;
+      if (to.pid && explainCap(to.pid, fromMk)) return;
+    }
+  }
 
   const [month, setMonth] = useState<Date>(nextMonth);
   const [selection, setSelection] = useState<Selection>(null);
@@ -286,7 +322,7 @@ export function PlanificacioView() {
                             setSelection({ type: "person", pid })
                           }
                           onRemove={unseatPerson}
-                          onMove={moveSeat}
+                          onMove={handleMove}
                         />
                       ))}
                     </div>
@@ -305,7 +341,7 @@ export function PlanificacioView() {
                 onClose={() => setSelection(null)}
               />
             ) : (
-              <SuggestionsPanel occ={selectedOcc} db={db} onAssign={seatPerson} />
+              <SuggestionsPanel occ={selectedOcc} db={db} onAssign={handleSeat} />
             )}
           </div>
         </div>

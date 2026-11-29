@@ -62,11 +62,16 @@ function StatusNumberTable({
   onChange,
   min,
   max,
+  strict,
+  onStrictChange,
 }: {
   values: Record<Status, number>;
   onChange: (status: Status, v: number) => void;
   min: number;
   max: number;
+  /** Optional per-status "strict maximum" checkbox. */
+  strict?: Record<Status, boolean>;
+  onStrictChange?: (status: Status, v: boolean) => void;
 }) {
   return (
     <div className="divide-y divide-border">
@@ -76,6 +81,20 @@ function StatusNumberTable({
           <span className="flex-1 min-w-0 text-[13px] text-text-muted truncate">
             {STATUS_LABEL[st]}
           </span>
+          {strict && onStrictChange && (
+            <label
+              className="inline-flex items-center gap-1.5 text-[12px] text-text-muted cursor-pointer select-none whitespace-nowrap"
+              title="Si està marcat, ningú d'aquest status podrà anar més vegades al mes que aquest número (ni manualment)."
+            >
+              <input
+                type="checkbox"
+                checked={strict[st]}
+                onChange={(e) => onStrictChange(st, e.target.checked)}
+                className="size-4 rounded accent-[var(--primary)] cursor-pointer"
+              />
+              Màxim estricte
+            </label>
+          )}
           <input
             type="number"
             inputMode="numeric"
@@ -111,8 +130,8 @@ export function ConfiguracioView() {
   // The weekly layout has its own history and is not part of the reset.
   const defaults = defaultSettings();
   const isDefault =
-    JSON.stringify([settings.seatsPerSlot, settings.statusPriority, settings.statusTarget]) ===
-    JSON.stringify([defaults.seatsPerSlot, defaults.statusPriority, defaults.statusTarget]);
+    JSON.stringify([settings.seatsPerSlot, settings.statusPriority, settings.statusTarget, settings.statusStrictCap]) ===
+    JSON.stringify([defaults.seatsPerSlot, defaults.statusPriority, defaults.statusTarget, defaults.statusStrictCap]);
 
   /** Slots and people that would be dropped by reducing to `n` seats. */
   function overflowFor(n: number) {
@@ -140,7 +159,11 @@ export function ConfiguracioView() {
   function resetDefaults() {
     const d = defaultSettings();
     // Weights/targets are non-destructive — apply immediately.
-    updateSettings({ statusPriority: d.statusPriority, statusTarget: d.statusTarget });
+    updateSettings({
+      statusPriority: d.statusPriority,
+      statusTarget: d.statusTarget,
+      statusStrictCap: d.statusStrictCap,
+    });
     // Seats may drop assigned people — route through the guarded path.
     requestSeats(d.seatsPerSlot);
   }
@@ -226,7 +249,7 @@ export function ConfiguracioView() {
               Objectiu mensual per status
             </span>
           }
-          description="Nombre orientatiu de sortides al mes. En superar-lo, es penalitza la persona i es mostra un avís."
+          description="Nombre de sortides al mes. Per defecte és orientatiu: en superar-lo es penalitza la persona i es mostra un avís. Si marques «Màxim estricte», ningú d'aquest status podrà superar-lo, ni manualment."
         />
         <CardBody>
           <StatusNumberTable
@@ -236,6 +259,12 @@ export function ConfiguracioView() {
             onChange={(status, v) =>
               updateSettings({
                 statusTarget: { ...settings.statusTarget, [status]: v },
+              })
+            }
+            strict={settings.statusStrictCap}
+            onStrictChange={(status, v) =>
+              updateSettings({
+                statusStrictCap: { ...settings.statusStrictCap, [status]: v },
               })
             }
           />

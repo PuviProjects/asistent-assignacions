@@ -8,7 +8,12 @@ import {
   type SlotDef,
 } from "@/types";
 import { monthKey } from "@/lib/dates";
-import { autoAssignMonth } from "@/lib/planning";
+import {
+  autoAssignMonth,
+  occMonthKey,
+  personById,
+  strictCapReached,
+} from "@/lib/planning";
 import { cancelFrom, nextMonthKey, scheduleLayout, sortSchedules } from "@/lib/schedule";
 import { seed, uid } from "@/lib/seed";
 
@@ -34,13 +39,14 @@ interface DbStore extends Database {
   toggleOffMonth: (mk: string, pid: string, slotKey: string) => void;
 
   /* ---- planning ---- */
-  seatPerson: (occKey: string, pid: string) => void;
+  /** Seat someone. Returns false if refused (full, already there, strict cap). */
+  seatPerson: (occKey: string, pid: string) => boolean;
   unseatPerson: (occKey: string, pid: string) => void;
   /** Move a seated person to another slot, or swap with the target person. */
   moveSeat: (
     from: { occKey: string; pid: string },
     to: { occKey: string; pid?: string },
-  ) => void;
+  ) => boolean;
   clearMonth: (mk: string) => void;
   runAutoAssign: (month: Date) => void;
 
@@ -131,13 +137,18 @@ export const useDb = create<DbStore>()(
           };
         }),
 
-      seatPerson: (occKey, pid) =>
-        set((state) => {
-          const cur = state.plan[occKey] ?? [];
-          if (cur.length >= state.settings.seatsPerSlot || cur.includes(pid))
-            return state;
-          return { plan: { ...state.plan, [occKey]: [...cur, pid] } };
-        }),
+      seatPerson: (occKey, pid) => {
+        const state = get();
+        const cur = state.plan[occKey] ?? [];
+        if (cur.length >= state.settings.seatsPerSlot || cur.includes(pid))
+          return false;
+        const person = personById(state, pid);
+        // A strict monthly maximum can't be overridden, not even manually.
+        if (person && strictCapReached(state, person, occMonthKey(occKey)))
+          return false;
+        set({ plan: { ...state.plan, [occKey]: [...cur, pid] } });
+        return true;
+      },
 
       unseatPerson: (occKey, pid) =>
         set((state) => ({
@@ -147,28 +158,40 @@ export const useDb = create<DbStore>()(
           },
         })),
 
-      moveSeat: (from, to) =>
-        set((state) => {
-          if (from.occKey === to.occKey) return state;
-          const source = [...(state.plan[from.occKey] ?? [])];
-          const target = [...(state.plan[to.occKey] ?? [])];
-          if (!source.includes(from.pid)) return state;
-          if (target.includes(from.pid)) return state;
-          if (to.pid) {
-            // Swap the two people across slots.
-            if (!target.includes(to.pid)) return state;
-            source[source.indexOf(from.pid)] = to.pid;
-            target[target.indexOf(to.pid)] = from.pid;
-          } else {
-            // Move into a free seat.
-            if (target.length >= state.settings.seatsPerSlot) return state;
-            source.splice(source.indexOf(from.pid), 1);
-            target.push(from.pid);
-          }
-          return {
-            plan: { ...state.plan, [from.occKey]: source, [to.occKey]: target },
-          };
-        }),
+      moveSeat: (from, to) => {
+        const state = get();
+        if (from.occKey === to.occKey) return false;
+        const source = [...(state.plan[from.occKey] ?? [])];
+        const target = [...(state.plan[to.occKey] ?? [])];
+        if (!source.includes(from.pid)) return false;
+        if (target.includes(from.pid)) return false;
+        if (to.pid && source.includes(to.pid)) return false;
+        // Moving within a month keeps everyone's monthly count; across months
+        // the person arriving must not exceed a strict monthly maximum.
+        const fromMk = occMonthKey(from.occKey);
+        const toMk = occMonthKey(to.occKey);
+        if (fromMk !== toMk) {
+          const mover = personById(state, from.pid);
+          if (mover && strictCapReached(state, mover, toMk)) return false;
+          const other = to.pid ? personById(state, to.pid) : undefined;
+          if (other && strictCapReached(state, other, fromMk)) return false;
+        }
+        if (to.pid) {
+          // Swap the two people across slots.
+          if (!target.includes(to.pid)) return false;
+          source[source.indexOf(from.pid)] = to.pid;
+          target[target.indexOf(to.pid)] = from.pid;
+        } else {
+          // Move into a free seat.
+          if (target.length >= state.settings.seatsPerSlot) return false;
+          source.splice(source.indexOf(from.pid), 1);
+          target.push(from.pid);
+        }
+        set({
+          plan: { ...state.plan, [from.occKey]: source, [to.occKey]: target },
+        });
+        return true;
+      },
 
       clearMonth: (mk) =>
         set((state) => {
@@ -243,7 +266,7 @@ export const useDb = create<DbStore>()(
     }),
     {
       name: "planif-store",
-      version: 5,
+      version: 6,
       // Persist only the data, never the action functions.
       partialize: (state): Database => ({
         people: state.people,
@@ -272,6 +295,7 @@ function normalizeSettings(s: Partial<Settings> | undefined): Settings {
     seatsPerSlot: s?.seatsPerSlot ?? d.seatsPerSlot,
     statusPriority: { ...d.statusPriority, ...s?.statusPriority },
     statusTarget: { ...d.statusTarget, ...s?.statusTarget },
+    statusStrictCap: { ...d.statusStrictCap, ...s?.statusStrictCap },
     // Data from before versioned layouts was planned with the default layout,
     // so it becomes the "since the beginning" version.
     weeklySchedules: s?.weeklySchedules?.length

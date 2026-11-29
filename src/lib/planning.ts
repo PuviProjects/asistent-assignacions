@@ -23,6 +23,11 @@ export interface EvalResult {
   ok: boolean;
   /** Hard blocking reasons (rule violations). */
   hard: string[];
+  /**
+   * True when a hard block can't be overridden manually ("Assignar
+   * igualment"), e.g. a strict monthly maximum.
+   */
+  locked?: boolean;
   score: number;
   /** Soft notes explaining the score, for the UI. */
   reasons: string[];
@@ -78,6 +83,31 @@ export function countThisMonth(db: Database, mk: string, pid: string): number {
     if (k.startsWith(mk) && db.plan[k].includes(pid)) n++;
   }
   return n;
+}
+
+/** Month key encoded in an occurrence key (`${monthKey}_${slot}_${day}`). */
+export function occMonthKey(occKey: string): string {
+  return occKey.slice(0, 7);
+}
+
+/** Whether the person's status has a strict (hard) monthly maximum. */
+export function hasStrictCap(db: Database, p: Person): boolean {
+  return db.settings.statusStrictCap?.[p.status] ?? false;
+}
+
+/**
+ * Whether seating `p` once more in month `mk` would exceed the strict
+ * monthly maximum of their status. Always false when the cap is not strict.
+ */
+export function strictCapReached(db: Database, p: Person, mk: string): boolean {
+  if (!hasStrictCap(db, p)) return false;
+  return countThisMonth(db, mk, p.id) >= db.settings.statusTarget[p.status];
+}
+
+/** Hard-block text for a reached strict cap. */
+export function strictCapReason(db: Database, p: Person): string {
+  const max = db.settings.statusTarget[p.status];
+  return `Ja ha arribat al màxim de ${max}× al mes`;
 }
 
 /** Week numbers (within the month of `d`) where a person is already seated. */
@@ -173,6 +203,9 @@ export function evaluate(
   if (!available(db, cand, occ)) hard.push("No disponible aquesta data");
   // No back-to-back turns for anyone (even PR), within or across weeks.
   if (inAdjacentTurn(db, occ, cand.id)) hard.push("Ja fa el torn del costat");
+  // Strict monthly maximum for the status (configurable): never exceeded.
+  const capped = !current.includes(cand.id) && strictCapReached(db, cand, mk);
+  if (capped) hard.push(strictCapReason(db, cand));
 
   const seated = current
     .map((id) => personById(db, id))
@@ -199,7 +232,7 @@ export function evaluate(
     }
   }
 
-  if (hard.length) return { ok: false, hard, score: -1, reasons };
+  if (hard.length) return { ok: false, hard, score: -1, reasons, locked: capped };
 
   // ---- preference scoring ----
   score += statusPriority[cand.status];
@@ -364,10 +397,11 @@ export function seatFlags(
   const used = countThisMonth(db, mk, pid);
   const target = db.settings.statusTarget[person.status];
   if (used > target) {
-    flags.push({
-      text: `Va ${used}× aquest mes (objectiu ${target})`,
-      severity: "warning",
-    });
+    flags.push(
+      hasStrictCap(db, person)
+        ? { text: `Supera el màxim: ${used}× aquest mes (màxim ${target})`, severity: "danger" }
+        : { text: `Va ${used}× aquest mes (objectiu ${target})`, severity: "warning" },
+    );
   }
 
   // Week-spread signals (same week / consecutive weeks). Skipped for PR, who
