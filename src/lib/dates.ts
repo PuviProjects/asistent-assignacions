@@ -95,10 +95,7 @@ export function slotsOfMonth(
     const wd = dt.getDay();
     for (const s of ordered) {
       if (s.day === wd) {
-        // Week number within the month based on ISO weeks (Monday = start of week).
-        const firstDow = new Date(y, m, 1).getDay(); // 0=Sun..6=Sat
-        const mondayOffset = firstDow === 0 ? 6 : firstDow - 1; // days before first Monday
-        const week = Math.ceil((day + mondayOffset) / 7);
+        const week = weekOfMonth(dt);
         out.push({
           key: mk + "_" + s.id + "_" + day,
           slotId: s.id,
@@ -139,4 +136,17 @@ export function sortSlotDefs(defs: SlotDef[]): SlotDef[] {
       startMinutes(a) - startMinutes(b) ||
       (a.locationId ?? "").localeCompare(b.locationId ?? ""),
   );
+}
+
+/** 1-based week of the month, ISO style (weeks start on Monday). */
+export function weekOfMonth(d: Date): number {
+  const firstDow = new Date(d.getFullYear(), d.getMonth(), 1).getDay(); // 0=Sun..6=Sat
+  const mondayOffset = firstDow === 0 ? 6 : firstDow - 1; // days before first Monday
+  return Math.ceil((d.getDate() + mondayOffset) / 7);
+}
+
+/** Parse an ISO date (YYYY-MM-DD) as a local date. */
+export function parseISODate(iso: string): Date {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(y, m - 1, d);
 }

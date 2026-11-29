@@ -68,7 +68,7 @@ export function DatePicker({
         <Calendar
           mode="single"
           selected={date}
-          defaultMonth={date}
+          defaultMonth={date ?? fromISO(minISO)}
           onSelect={(d) => {
             onChange(d ? format(d, "yyyy-MM-dd") : "");
             setOpen(false);

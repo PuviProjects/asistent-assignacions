@@ -80,9 +80,11 @@ export function available(db: Database, p: Person, occ: Occurrence): boolean {
 
 /** How many times a person is seated in a given month. */
 export function countThisMonth(db: Database, mk: string, pid: string): number {
+  // Only turns that exist this month count: seats left behind by a layout
+  // change, a cancelled day or a removed one-off turn are ignored.
   let n = 0;
-  for (const k in db.plan) {
-    if (k.startsWith(mk) && db.plan[k].includes(pid)) n++;
+  for (const o of monthSlots(db, parseMonthKey(mk))) {
+    if (db.plan[o.key]?.includes(pid)) n++;
   }
   return n;
 }

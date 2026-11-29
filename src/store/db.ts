@@ -5,6 +5,7 @@ import {
   type Database,
   type Person,
   type Settings,
+  type DateSlot,
   type Location,
   type SlotDef,
 } from "@/types";
@@ -74,6 +75,15 @@ interface DbStore extends Database {
   scheduleWeeklyLayout: (slots: SlotDef[], from?: string) => void;
   /** Cancel the layout change scheduled for next month (if any). */
   cancelScheduledLayout: () => void;
+
+  /* ---- one-off turns & cancelled days ---- */
+  addDateSlot: (input: Omit<DateSlot, "id">) => void;
+  /** Remove a one-off turn and the seats assigned to it. */
+  removeDateSlot: (id: string) => void;
+  /** Cancel a weekly-layout turn on its date (its seats are cleared). */
+  cancelOccurrence: (occKey: string) => void;
+  /** Bring back a cancelled weekly-layout turn (empty). */
+  restoreOccurrence: (occKey: string) => void;
 
   /* ---- locations ---- */
   addLocation: (input: Omit<Location, "id">) => void;
@@ -262,6 +272,55 @@ export const useDb = create<DbStore>()(
           },
         })),
 
+      addDateSlot: (input) =>
+        set((state) => ({
+          settings: {
+            ...state.settings,
+            dateSlots: [
+              ...state.settings.dateSlots,
+              { id: "x" + uid().slice(1), ...input },
+            ],
+          },
+        })),
+
+      removeDateSlot: (id) =>
+        set((state) => {
+          const plan = { ...state.plan };
+          for (const k in plan) if (k.split("_")[1] === id) delete plan[k];
+          return {
+            plan,
+            settings: {
+              ...state.settings,
+              dateSlots: state.settings.dateSlots.filter((s) => s.id !== id),
+            },
+          };
+        }),
+
+      cancelOccurrence: (occKey) =>
+        set((state) => {
+          const plan = { ...state.plan };
+          delete plan[occKey];
+          return {
+            plan,
+            settings: {
+              ...state.settings,
+              cancelledOccurrences: [
+                ...new Set([...state.settings.cancelledOccurrences, occKey]),
+              ],
+            },
+          };
+        }),
+
+      restoreOccurrence: (occKey) =>
+        set((state) => ({
+          settings: {
+            ...state.settings,
+            cancelledOccurrences: state.settings.cancelledOccurrences.filter(
+              (k) => k !== occKey,
+            ),
+          },
+        })),
+
       addLocation: (input) =>
         set((state) => ({
           settings: {
@@ -282,7 +341,11 @@ export const useDb = create<DbStore>()(
 
       removeLocation: (id) => {
         const { settings } = get();
-        if (locationInUse(settings.weeklySchedules, id)) return false;
+        if (
+          locationInUse(settings.weeklySchedules, id) ||
+          settings.dateSlots.some((s) => s.locationId === id)
+        )
+          return false;
         set({
           settings: {
             ...settings,
@@ -309,7 +372,7 @@ export const useDb = create<DbStore>()(
     }),
     {
       name: "planif-store",
-      version: 7,
+      version: 8,
       // Persist only the data, never the action functions.
       partialize: (state): Database => ({
         people: state.people,
@@ -340,6 +403,8 @@ function normalizeSettings(s: Partial<Settings> | undefined): Settings {
     statusTarget: { ...d.statusTarget, ...s?.statusTarget },
     statusStrictCap: { ...d.statusStrictCap, ...s?.statusStrictCap },
     locations: s?.locations ?? d.locations,
+    dateSlots: s?.dateSlots ?? d.dateSlots,
+    cancelledOccurrences: s?.cancelledOccurrences ?? d.cancelledOccurrences,
     // Data from before versioned layouts was planned with the default layout,
     // so it becomes the "since the beginning" version.
     weeklySchedules: s?.weeklySchedules?.length

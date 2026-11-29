@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, Eraser, RefreshCw, Zap } from "lucide-react";
+import { CalendarDays, ChevronDown, Eraser, RefreshCw, Zap } from "lucide-react";
 import { SlotText } from "slot-text/react";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
@@ -25,6 +25,8 @@ import { useDb } from "@/store/db";
 import type { Database } from "@/types";
 import { SlotCard } from "./SlotCard";
 import { SuggestionsPanel } from "./SuggestionsPanel";
+import { MonthSlotsDialog } from "./MonthSlotsDialog";
+import type { Occurrence } from "@/types";
 import { PersonInfoPanel } from "./PersonInfoPanel";
 
 type Selection =
@@ -76,6 +78,9 @@ export function PlanificacioView() {
   const clearMonth = useDb((s) => s.clearMonth);
   const runAutoAssign = useDb((s) => s.runAutoAssign);
   const settings = useDb((s) => s.settings);
+  const cancelOccurrence = useDb((s) => s.cancelOccurrence);
+  const removeDateSlot = useDb((s) => s.removeDateSlot);
+  const [monthSlotsOpen, setMonthSlotsOpen] = useState(false);
 
   const db: Database = useMemo(
     () => ({ people, monthAvail, plan, settings }),
@@ -90,6 +95,21 @@ export function PlanificacioView() {
       return true;
     }
     return false;
+  }
+
+  /** Cancel a weekly turn on its date, or remove a one-off turn. */
+  function handleCancel(occ: Occurrence) {
+    const seated = plan[occ.key]?.length ?? 0;
+    const when = `${occ.label} ${occ.dateNum} · ${occ.time}${occ.location ? ` · ${occ.location}` : ""}`;
+    const extra = seated ? ` Es trauran les ${seated} persones assignades.` : "";
+    const msg = occ.special
+      ? `Eliminar el torn puntual ${when}?${extra}`
+      : `Anul·lar el torn ${when} només aquest dia?${extra} El podràs recuperar des de «Torns del mes».`;
+    if (!window.confirm(msg)) return;
+    if (occ.special) removeDateSlot(occ.slotId);
+    else cancelOccurrence(occ.key);
+    setSelection(null);
+    toast.success(occ.special ? "Torn puntual eliminat" : "Torn anul·lat aquest dia");
   }
 
   function handleSeat(occKey: string, pid: string) {
@@ -211,6 +231,11 @@ export function PlanificacioView() {
 
   return (
     <div className="max-w-[1700px] mx-auto">
+      <MonthSlotsDialog
+        open={monthSlotsOpen}
+        onOpenChange={setMonthSlotsOpen}
+        month={month}
+      />
       {/* Sticky month bar — a frosted header whose blur and background tint
           dissolve progressively into the content scrolling beneath it (via a
           gradient mask), so there's no hard cut line. The backdrop layer is
@@ -234,6 +259,10 @@ export function PlanificacioView() {
           onPick={pickMonth}
           right={
             <div className="flex items-center gap-2.5">
+              <Button variant="secondary" onClick={() => setMonthSlotsOpen(true)}>
+                <CalendarDays className="size-4" aria-hidden />
+                Torns del mes
+              </Button>
               <Button variant="secondary" onClick={handleClear}>
                 <Eraser className="size-4" aria-hidden />
                 Buidar mes
@@ -279,7 +308,7 @@ export function PlanificacioView() {
         <div className="text-center py-20 text-text-muted">
           <h3 className="text-lg font-semibold text-text">Cap data aquest mes</h3>
           <p className="mt-1 text-sm">
-            La distribució setmanal d'aquest mes no té cap torn configurat.
+            La distribució setmanal d'aquest mes no té cap torn configurat. Pots afegir torns puntuals des de «Torns del mes».
           </p>
         </div>
       ) : (
@@ -323,6 +352,7 @@ export function PlanificacioView() {
                           }
                           onRemove={unseatPerson}
                           onMove={handleMove}
+                          onCancel={handleCancel}
                         />
                       ))}
                     </div>

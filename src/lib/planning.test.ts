@@ -5,6 +5,7 @@ import { slotsOfMonth } from "./dates";
 import { makeSlot, monthSlots } from "./schedule";
 import {
   autoAssignMonth,
+  countThisMonth,
   evaluate,
   seatFlags,
   slotWarnings,
@@ -309,5 +310,41 @@ describe("parallel turns at different locations", () => {
     // Seated at place B in the morning; the afternoon at A is the next turn.
     const d = parallelDb([x], { [mB.key]: ["x"] });
     expect(evaluate(d, x, tA, []).hard).toContain("Ja fa el torn del costat");
+  });
+});
+
+describe("month exceptions: one-off turns and cancelled days", () => {
+  const base = slotsOfMonth(MONTH);
+
+  it("adds a one-off turn on its date, in chronological order", () => {
+    const d = db([]);
+    d.settings.dateSlots = [{ id: "xfira", date: "2026-06-03", time: "10:00–13:00", note: "Fira" }];
+    const occs = monthSlots(d, MONTH);
+    const extra = occs.find((o) => o.slotId === "xfira")!;
+    expect(occs).toHaveLength(base.length + 1);
+    expect(extra.special).toBe(true);
+    expect(extra.weekday).toBe(3); // Wednesday
+    expect(extra.key).toBe("2026-06_xfira_3");
+    // Wednesday the 3rd sits between Tuesday the 2nd and Friday the 5th.
+    const i = occs.indexOf(extra);
+    expect(occs[i - 1].dateNum).toBe(2);
+    expect(occs[i + 1].dateNum).toBeGreaterThan(3);
+  });
+
+  it("removes a cancelled weekly turn only on that date", () => {
+    const d = db([]);
+    d.settings.cancelledOccurrences = [base[0].key];
+    const occs = monthSlots(d, MONTH);
+    expect(occs).toHaveLength(base.length - 1);
+    expect(occs.some((o) => o.key === base[0].key)).toBe(false);
+    expect(occs.some((o) => o.slotId === base[0].slotId)).toBe(true);
+  });
+
+  it("monthly count ignores seats of turns that no longer exist", () => {
+    const x = person("x");
+    const d = db([x], { [base[0].key]: ["x"], [base[2].key]: ["x"] });
+    expect(countThisMonth(d, "2026-06", "x")).toBe(2);
+    d.settings.cancelledOccurrences = [base[0].key];
+    expect(countThisMonth(d, "2026-06", "x")).toBe(1);
   });
 });

@@ -1,6 +1,23 @@
-import type { Database, Location, Occurrence, Settings, SlotDef, WeeklySchedule } from "@/types";
+import type {
+  Database,
+  DateSlot,
+  Location,
+  Occurrence,
+  Settings,
+  SlotDef,
+  WeeklySchedule,
+} from "@/types";
 import { DEFAULT_SLOT_DEFS } from "@/types";
-import { DAYNAME_LONG, monthKey, shiftMonth, slotsOfMonth, sortSlotDefs } from "./dates";
+import {
+  DAYNAME_LONG,
+  monthKey,
+  parseISODate,
+  shiftMonth,
+  slotsOfMonth,
+  sortSlotDefs,
+  startMinutes,
+  weekOfMonth,
+} from "./dates";
 
 /* =========================================================================
    VERSIONED WEEKLY SCHEDULE
@@ -39,11 +56,59 @@ export function slotDefsFor(schedules: WeeklySchedule[], mk: string): SlotDef[] 
 
 /** Occurrences of the month of `d`, using the layout in effect that month. */
 export function monthSlots(db: Pick<Database, "settings">, d: Date): Occurrence[] {
+  const mk = monthKey(d);
+  const names = locationNames(db.settings);
+  const cancelled = new Set(db.settings.cancelledOccurrences ?? []);
+  const weekly = slotsOfMonth(
+    d,
+    slotDefsFor(db.settings.weeklySchedules, mk),
+    names,
+  ).filter((o) => !cancelled.has(o.key));
+  const oneOffs = (db.settings.dateSlots ?? [])
+    .filter((s) => s.date.startsWith(mk + "-"))
+    .map((s) => dateSlotOccurrence(s, names));
+  if (!oneOffs.length) return weekly;
+  return [...weekly, ...oneOffs].sort(
+    (a, b) =>
+      a.dateNum - b.dateNum ||
+      startMinutes(a) - startMinutes(b) ||
+      (a.locationId ?? "").localeCompare(b.locationId ?? ""),
+  );
+}
+
+/** Weekly-layout occurrences of a month that were cancelled on their date. */
+export function cancelledSlots(db: Pick<Database, "settings">, d: Date): Occurrence[] {
+  const mk = monthKey(d);
+  const cancelled = new Set(db.settings.cancelledOccurrences ?? []);
   return slotsOfMonth(
     d,
-    slotDefsFor(db.settings.weeklySchedules, monthKey(d)),
+    slotDefsFor(db.settings.weeklySchedules, mk),
     locationNames(db.settings),
-  );
+  ).filter((o) => cancelled.has(o.key));
+}
+
+/** Concrete occurrence of a one-off turn. */
+export function dateSlotOccurrence(
+  s: DateSlot,
+  names: Record<string, string> = {},
+): Occurrence {
+  const dt = parseISODate(s.date);
+  const wd = dt.getDay();
+  return {
+    key: monthKey(dt) + "_" + s.id + "_" + dt.getDate(),
+    slotId: s.id,
+    dateNum: dt.getDate(),
+    weekday: wd,
+    label: DAYNAME_LONG[wd],
+    time: s.time,
+    tag: startMinutes(s) < 14 * 60 ? "matí" : "tarda",
+    locationId: s.locationId,
+    location: s.locationId ? names[s.locationId] : undefined,
+    special: true,
+    note: s.note,
+    dateObj: dt,
+    week: weekOfMonth(dt),
+  };
 }
 
 /** id → name of every configured location. */
