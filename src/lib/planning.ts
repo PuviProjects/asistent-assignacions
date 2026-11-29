@@ -13,7 +13,7 @@ import {
   prevMonthKey,
   startMinutes,
 } from "./dates";
-import { monthSlots } from "./schedule";
+import { monthSlots, timeBlocks } from "./schedule";
 
 /* =========================================================================
    ASSIGNMENT ENGINE
@@ -70,11 +70,27 @@ export function isAbsent(p: Person, date: Date): boolean {
   return (p.absences ?? []).some((a) => a.from && a.to && d >= a.from && d <= a.to);
 }
 
+/**
+ * Whether a person is marked OFF at the time of `occ`: on that very turn or on
+ * any turn of the same time block (same date, overlapping time — e.g. the
+ * same hour at another location). Availability is about time, not place.
+ */
+export function isOffAt(db: Database, pid: string, occ: Occurrence): boolean {
+  const mk = monthKey(occ.dateObj);
+  const off = db.monthAvail[mk]?.[pid];
+  if (!off?.length) return false;
+  if (off.includes(occ.key)) return true;
+  const block = timeBlocks(monthSlots(db, occ.dateObj)).find((b) =>
+    b.some((o) => o.key === occ.key),
+  );
+  return block?.some((o) => off.includes(o.key)) ?? false;
+}
+
 /** Available for a concrete occurrence (fixed slot + absences + monthly). */
 export function available(db: Database, p: Person, occ: Occurrence): boolean {
   if (p.fixedOff?.includes(occ.slotId)) return false;
   if (isAbsent(p, occ.dateObj)) return false;
-  if (isOffMonth(db, monthKey(occ.dateObj), p.id, occ.key)) return false;
+  if (isOffAt(db, p.id, occ)) return false;
   return true;
 }
 

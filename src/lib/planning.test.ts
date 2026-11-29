@@ -2,9 +2,10 @@ import { describe, expect, it } from "vitest";
 import type { Database, Person } from "@/types";
 import { defaultSettings, SEATS_PER_SLOT } from "@/types";
 import { slotsOfMonth } from "./dates";
-import { makeSlot, monthSlots } from "./schedule";
+import { makeSlot, monthSlots, timeBlocks } from "./schedule";
 import {
   autoAssignMonth,
+  available,
   countThisMonth,
   evaluate,
   seatFlags,
@@ -346,5 +347,38 @@ describe("month exceptions: one-off turns and cancelled days", () => {
     expect(countThisMonth(d, "2026-06", "x")).toBe(2);
     d.settings.cancelledOccurrences = [base[0].key];
     expect(countThisMonth(d, "2026-06", "x")).toBe(1);
+  });
+});
+
+describe("availability is per time block, not per location", () => {
+  function twoPlaces(people: Person[]): Database {
+    const d = db(people);
+    d.settings.weeklySchedules = [
+      {
+        from: "",
+        slots: [
+          makeSlot("mA", 2, "09:00", "12:00", "A"),
+          makeSlot("mB", 2, "10:00", "13:00", "B"), // overlaps mA
+          makeSlot("tA", 2, "16:00", "19:00", "A"),
+        ],
+      },
+    ];
+    return d;
+  }
+
+  it("groups overlapping turns of the same date into one block", () => {
+    const occs = monthSlots(twoPlaces([]), MONTH);
+    const blocks = timeBlocks(occs.filter((o) => o.dateNum === 2));
+    expect(blocks.map((b) => b.map((o) => o.slotId))).toEqual([["mA", "mB"], ["tA"]]);
+  });
+
+  it("marking off one turn makes the person unavailable at the same time elsewhere", () => {
+    const x = person("x");
+    const d = twoPlaces([x]);
+    const [mA, mB, tA] = monthSlots(d, MONTH);
+    d.monthAvail = { "2026-06": { x: [mA.key] } };
+    expect(available(d, x, mA)).toBe(false);
+    expect(available(d, x, mB)).toBe(false);
+    expect(available(d, x, tA)).toBe(true);
   });
 });

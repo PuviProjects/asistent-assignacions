@@ -14,6 +14,7 @@ import {
   parseISODate,
   shiftMonth,
   slotsOfMonth,
+  endMinutes,
   sortSlotDefs,
   startMinutes,
   weekOfMonth,
@@ -213,4 +214,32 @@ export function makeSlot(
 export function splitTime(s: SlotDef): [string, string] {
   const [a = "", b = ""] = s.time.split(/[–-]/);
   return [a.trim(), b.trim()];
+}
+
+/**
+ * Group a month's occurrences into time blocks: turns on the same date whose
+ * times overlap (e.g. the same hour at different locations). Availability is
+ * about the person's time, so a block is marked available/unavailable as a
+ * whole. Blocks are returned in chronological order.
+ */
+export function timeBlocks(occs: Occurrence[]): Occurrence[][] {
+  const sorted = [...occs].sort(
+    (a, b) => a.dateNum - b.dateNum || startMinutes(a) - startMinutes(b),
+  );
+  const blocks: Occurrence[][] = [];
+  let cur: Occurrence[] = [];
+  let curEnd = -1;
+  for (const o of sorted) {
+    const prev = cur[0];
+    if (prev && prev.dateNum === o.dateNum && startMinutes(o) < curEnd) {
+      cur.push(o);
+      curEnd = Math.max(curEnd, endMinutes(o));
+    } else {
+      if (cur.length) blocks.push(cur);
+      cur = [o];
+      curEnd = endMinutes(o);
+    }
+  }
+  if (cur.length) blocks.push(cur);
+  return blocks;
 }

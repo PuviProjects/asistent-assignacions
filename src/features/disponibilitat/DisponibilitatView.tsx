@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Info, Search } from "lucide-react";
+import { Info, Search, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Dialog } from "@/components/ui/Dialog";
@@ -8,17 +8,32 @@ import { StatusPill } from "@/components/ui/StatusPill";
 import { MonthBar } from "@/components/layout/MonthBar";
 import { cn } from "@/lib/utils";
 import { DAYNAME, monthKey, shiftMonth } from "@/lib/dates";
-import { monthSlots } from "@/lib/schedule";
-import { isAbsent } from "@/lib/planning";
+import { monthSlots, timeBlocks } from "@/lib/schedule";
+import { countThisMonth, hasStrictCap, isAbsent } from "@/lib/planning";
 import { useDb } from "@/store/db";
-import { STATUS_RANK, type Occurrence } from "@/types";
+import { STATUS_RANK, type Database, type Occurrence } from "@/types";
 
-/** A pending "mark unavailable" confirmation for an already-assigned day. */
+/** A pending "mark unavailable" confirmation for an already-assigned block. */
 interface Confirm {
   pid: string;
-  occKey: string;
+  /** All turns of the time block (marked off together). */
+  keys: string[];
+  /** Turns of the block the person is seated in (they're removed). */
+  seatedKeys: string[];
   nom: string;
   when: string;
+}
+
+/** "Dt 1m" — weekday, day and period of a time block. */
+function blockLabel(o: Occurrence) {
+  return `${DAYNAME[o.weekday]} ${o.dateNum}${o.tag === "matí" ? "m" : "t"}`;
+}
+
+/** "Dimarts 1 · 09:00–14:00 · Plaça Major · Fira" */
+function describeOcc(o: Occurrence) {
+  return [`${o.label} ${o.dateNum}`, o.time, o.location, o.note]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 function firstOfThisMonth() {
@@ -31,15 +46,23 @@ export function DisponibilitatView() {
   const people = useDb((s) => s.people);
   const monthAvail = useDb((s) => s.monthAvail);
   const plan = useDb((s) => s.plan);
-  const toggleOffMonth = useDb((s) => s.toggleOffMonth);
   const unseatPerson = useDb((s) => s.unseatPerson);
+  const setOffMonth = useDb((s) => s.setOffMonth);
   const settings = useDb((s) => s.settings);
+
+  const db: Database = useMemo(
+    () => ({ people, monthAvail, plan, settings }),
+    [people, monthAvail, plan, settings],
+  );
 
   const [month, setMonth] = useState<Date>(firstOfThisMonth);
   const [query, setQuery] = useState("");
   const [confirm, setConfirm] = useState<Confirm | null>(null);
 
   const occs = useMemo(() => monthSlots({ settings }, month), [settings, month]);
+  // Turns at the same time (e.g. at different locations) form one block:
+  // availability is about the person's time, not the place.
+  const blocks = useMemo(() => timeBlocks(occs), [occs]);
   const mk = monthKey(month);
 
   const rows = useMemo(() => {
@@ -53,10 +76,6 @@ export function DisponibilitatView() {
       );
   }, [people, query]);
 
-  function dotLabel(o: Occurrence) {
-    const loc = o.location ? ` ${o.location.slice(0, 3)}` : "";
-    return `${DAYNAME[o.weekday]} ${o.dateNum}${o.tag === "matí" ? "m" : "t"}${loc}`;
-  }
 
   return (
     <div className="max-w-7xl mx-auto space-y-5">
@@ -64,13 +83,17 @@ export function DisponibilitatView() {
         <Info className="size-4 mt-0.5 shrink-0" aria-hidden />
         <p>
           Marca qui <strong className="font-semibold">no pot</strong> en una data
-          concreta del mes (surt en taronja). Les franges bloquejades de forma
-          fixa surten en gris i els{" "}
+          concreta del mes (surt en taronja). Els torns a la mateixa hora en llocs
+          diferents surten junts: si no pot, no pot a cap lloc. Les franges
+          bloquejades de forma fixa surten en gris i els{" "}
           <strong className="font-semibold">períodes d'absència</strong> en
           vermell — totes dues s'editen al perfil del germà/ana. En{" "}
           <strong className="font-semibold">blau</strong>, els dies en què ja
           està assignat: si hi fas clic el podràs marcar com a no disponible i es
-          traurà de l'assignació.
+          traurà de l'assignació. Els{" "}
+          <strong className="font-semibold">torns puntuals</strong> del mes porten
+          una <Sparkles className="inline size-3 -mt-0.5" aria-label="estrella" />;
+          els torns anul·lats no hi surten.
         </p>
       </div>
 
@@ -101,8 +124,11 @@ export function DisponibilitatView() {
               <th className="text-left font-semibold text-[11px] uppercase tracking-wider text-text-muted px-4 py-2.5">
                 Dates del mes
               </th>
-              <th className="text-center font-semibold text-[11px] uppercase tracking-wider text-text-muted px-4 py-2.5 w-28">
-                Total dies
+              <th
+                className="text-center font-semibold text-[11px] uppercase tracking-wider text-text-muted px-4 py-2.5 w-32"
+                title="Torns assignats aquest mes / objectiu mensual del seu status"
+              >
+                Assignats
               </th>
             </tr>
           </thead>
@@ -120,16 +146,38 @@ export function DisponibilitatView() {
                 </td>
                 <td className="px-4 py-2.5">
                   <div className="flex flex-wrap gap-1.5">
-                    {occs.map((o) => {
-                      const fixed = p.fixedOff.includes(o.slotId);
-                      const absent = isAbsent(p, o.dateObj);
-                      const off = monthAvail[mk]?.[p.id]?.includes(o.key);
+                    {blocks.map((block) => {
+                      const first = block[0];
+                      const keys = block.map((o) => o.key);
+                      const absent = isAbsent(p, first.dateObj);
+                      // Fixed only if every turn of the block is blocked.
+                      const fixedOccs = block.filter((o) => p.fixedOff.includes(o.slotId));
+                      const fixed = fixedOccs.length === block.length;
+                      const offKeys = monthAvail[mk]?.[p.id] ?? [];
+                      const off = keys.some((k) => offKeys.includes(k));
                       const locked = fixed || absent;
-                      const assigned =
-                        !locked && !off && (plan[o.key]?.includes(p.id) ?? false);
+                      const seatedOccs = block.filter((o) => plan[o.key]?.includes(p.id));
+                      const assigned = !locked && !off && seatedOccs.length > 0;
+                      const special = block.some((o) => o.special);
+                      const lines = block.map((o) => {
+                        const notes = [
+                          p.fixedOff.includes(o.slotId) && "bloqueig fix",
+                          plan[o.key]?.includes(p.id) && "assignat",
+                        ].filter(Boolean);
+                        return describeOcc(o) + (notes.length ? ` (${notes.join(", ")})` : "");
+                      });
+                      const state = fixed
+                        ? "bloqueig fix"
+                        : absent
+                          ? "període d'absència"
+                          : assigned
+                            ? "assignat · clic per marcar no disponible"
+                            : off
+                              ? "no disponible · clic per tornar-lo a posar disponible"
+                              : "clic per marcar no disponible";
                       return (
                         <button
-                          key={o.key}
+                          key={first.key}
                           type="button"
                           disabled={locked}
                           onClick={() => {
@@ -137,27 +185,19 @@ export function DisponibilitatView() {
                             if (assigned) {
                               setConfirm({
                                 pid: p.id,
-                                occKey: o.key,
+                                keys,
+                                seatedKeys: seatedOccs.map((o) => o.key),
                                 nom: p.nom,
-                                when: `${o.label} ${o.dateNum} · ${o.time}${o.location ? ` · ${o.location}` : ""}`,
+                                when: seatedOccs.map(describeOcc).join(" / "),
                               });
                             } else {
-                              toggleOffMonth(mk, p.id, o.key);
+                              setOffMonth(mk, p.id, keys, !off);
                             }
                           }}
-                          title={`${o.label} ${o.dateNum} · ${o.time}${o.location ? ` · ${o.location}` : ""}${
-                            fixed
-                              ? " (bloqueig fix)"
-                              : absent
-                                ? " (període d'absència)"
-                                : assigned
-                                  ? " (assignat · clic per marcar no disponible)"
-                                  : off
-                                    ? " (no disponible)"
-                                    : ""
-                          }`}
+                          title={`${lines.join("\n")}\n— ${state}`}
                           className={cn(
-                            "text-[11px] leading-none px-1.5 py-1 rounded-md border transition-colors",
+                            "inline-flex items-center gap-0.5 text-[11px] leading-none px-1.5 py-1 rounded-md border transition-colors",
+                            special && "border-dashed",
                             fixed &&
                               "bg-surface-2 border-border text-text-subtle line-through cursor-not-allowed",
                             absent &&
@@ -175,14 +215,40 @@ export function DisponibilitatView() {
                               "bg-surface border-border text-text-muted hover:border-warning hover:text-warning",
                           )}
                         >
-                          {dotLabel(o)}
+                          {special && <Sparkles className="size-2.5 shrink-0" aria-hidden />}
+                          {blockLabel(first)}
+                          {block.length > 1 && (
+                            <span className="text-[10px] opacity-70">×{block.length}</span>
+                          )}
                         </button>
                       );
                     })}
                   </div>
                 </td>
                 <td className="px-4 py-2.5 text-center tabular-nums font-medium text-[13px]">
-                  {Object.keys(plan).filter((k) => k.startsWith(mk) && plan[k].includes(p.id)).length}
+                  {(() => {
+                    const n = countThisMonth(db, mk, p.id);
+                    const target = settings.statusTarget[p.status];
+                    const strict = hasStrictCap(db, p);
+                    const over = n > target;
+                    return (
+                      <span
+                        title={
+                          strict
+                            ? `Màxim estricte: ${target} al mes`
+                            : `Objectiu orientatiu: ${target} al mes`
+                        }
+                        className={cn(
+                          over && strict && "text-danger",
+                          over && !strict && "text-warning",
+                        )}
+                      >
+                        {n}
+                        <span className="text-text-subtle font-normal"> / {target}</span>
+                        {strict && <span className="text-[10px] text-text-subtle"> màx</span>}
+                      </span>
+                    );
+                  })()}
                 </td>
               </tr>
             ))}
@@ -211,8 +277,8 @@ export function DisponibilitatView() {
               variant="danger"
               onClick={() => {
                 if (!confirm) return;
-                toggleOffMonth(mk, confirm.pid, confirm.occKey);
-                unseatPerson(confirm.occKey, confirm.pid);
+                setOffMonth(mk, confirm.pid, confirm.keys, true);
+                for (const k of confirm.seatedKeys) unseatPerson(k, confirm.pid);
                 setConfirm(null);
               }}
             >
