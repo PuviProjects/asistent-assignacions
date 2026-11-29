@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CalendarDays, ChevronDown, Eraser, RefreshCw, Zap } from "lucide-react";
+import { CalendarDays, ChevronDown, Eraser, FileDown, RefreshCw, Zap } from "lucide-react";
 import { SlotText } from "slot-text/react";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
@@ -26,6 +26,7 @@ import type { Database } from "@/types";
 import { SlotCard } from "./SlotCard";
 import { SuggestionsPanel } from "./SuggestionsPanel";
 import { MonthSlotsDialog } from "./MonthSlotsDialog";
+import { exportMonthPdf } from "./exportPdf";
 import type { Occurrence } from "@/types";
 import { PersonInfoPanel } from "./PersonInfoPanel";
 
@@ -81,6 +82,7 @@ export function PlanificacioView() {
   const cancelOccurrence = useDb((s) => s.cancelOccurrence);
   const removeDateSlot = useDb((s) => s.removeDateSlot);
   const [monthSlotsOpen, setMonthSlotsOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   const db: Database = useMemo(
     () => ({ people, monthAvail, plan, settings }),
@@ -95,6 +97,20 @@ export function PlanificacioView() {
       return true;
     }
     return false;
+  }
+
+  /** Download the planned month as a PDF grid to share. */
+  async function handleExportPdf() {
+    setExporting(true);
+    try {
+      const ok = await exportMonthPdf(db, month);
+      if (ok) toast.success("PDF descarregat");
+      else toast.error("Aquest mes no té torns per exportar");
+    } catch {
+      toast.error("No s'ha pogut generar el PDF");
+    } finally {
+      setExporting(false);
+    }
   }
 
   /** Cancel a weekly turn on its date, or remove a one-off turn. */
@@ -259,6 +275,15 @@ export function PlanificacioView() {
           onPick={pickMonth}
           right={
             <div className="flex items-center gap-2.5">
+              <Button
+                variant="secondary"
+                onClick={handleExportPdf}
+                loading={exporting}
+                title="Descarrega el quadrant d'aquest mes en PDF per compartir-lo"
+              >
+                {!exporting && <FileDown className="size-4" aria-hidden />}
+                Exportar PDF
+              </Button>
               <Button variant="secondary" onClick={() => setMonthSlotsOpen(true)}>
                 <CalendarDays className="size-4" aria-hidden />
                 Torns del mes
