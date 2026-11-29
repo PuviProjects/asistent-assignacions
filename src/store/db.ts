@@ -45,6 +45,11 @@ interface DbStore extends Database {
 
   /* ---- monthly availability ---- */
   toggleOffMonth: (mk: string, pid: string, slotKey: string) => void;
+  /**
+   * Mark a person off (or available again) for several turns at once — a
+   * time block. Off if `off` is true, otherwise all keys are cleared.
+   */
+  setOffMonth: (mk: string, pid: string, slotKeys: string[], off: boolean) => void;
 
   /* ---- planning ---- */
   /** Seat someone. Returns false if refused (full, already there, strict cap). */
@@ -152,6 +157,20 @@ export const useDb = create<DbStore>()(
           const i = arr.indexOf(slotKey);
           if (i >= 0) arr.splice(i, 1);
           else arr.push(slotKey);
+          return {
+            monthAvail: {
+              ...state.monthAvail,
+              [mk]: { ...(state.monthAvail[mk] ?? {}), [pid]: arr },
+            },
+          };
+        }),
+
+      setOffMonth: (mk, pid, slotKeys, off) =>
+        set((state) => {
+          const cur = state.monthAvail[mk]?.[pid] ?? [];
+          const arr = off
+            ? [...new Set([...cur, ...slotKeys])]
+            : cur.filter((k) => !slotKeys.includes(k));
           return {
             monthAvail: {
               ...state.monthAvail,
