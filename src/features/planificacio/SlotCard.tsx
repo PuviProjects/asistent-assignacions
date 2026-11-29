@@ -1,5 +1,5 @@
 import { useState, type DragEvent } from "react";
-import { AlertTriangle, GripVertical, MapPin, Plus, X } from "lucide-react";
+import { AlertTriangle, CalendarX, GripVertical, MapPin, Plus, Sparkles, X } from "lucide-react";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { SexMarker } from "@/components/ui/SexMarker";
 import {
@@ -25,6 +25,8 @@ interface SlotCardProps {
   onSelectPerson: (pid: string) => void;
   onRemove: (occKey: string, pid: string) => void;
   onMove: (from: DragSource, to: { occKey: string; pid?: string }) => void;
+  /** Cancel this weekly turn on its date, or remove it if it's a one-off. */
+  onCancel: (occ: Occurrence) => void;
 }
 
 function readSource(e: DragEvent): DragSource | null {
@@ -44,6 +46,7 @@ export function SlotCard({
   onSelectPerson,
   onRemove,
   onMove,
+  onCancel,
 }: SlotCardProps) {
   const seated = getSeated(db, occ.key);
   const warnings = slotWarnings(db, occ);
@@ -67,24 +70,50 @@ export function SlotCard({
     >
       <div
         className={cn(
-          "flex items-center justify-between px-3 py-2 border-b",
+          "flex items-start justify-between gap-2 px-3 py-2 border-b",
           full
             ? "bg-success-soft border-[var(--success)]/25"
             : "bg-surface-2 border-border",
         )}
       >
-        <span className="min-w-0">
-          <span className="block text-[13px] font-semibold">
+        <span className="min-w-0 flex-1">
+          <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[13px] font-semibold">
             {occ.label} {occ.dateNum}
+            {occ.special && (
+              <span className="inline-flex items-center gap-0.5 rounded-pill bg-info-soft text-info px-1.5 py-px text-[10px] font-medium">
+                <Sparkles className="size-2.5" aria-hidden />
+                Puntual
+              </span>
+            )}
           </span>
+          <span className="block text-[11px] text-text-muted tabular-nums">{occ.time}</span>
           {occ.location && (
-            <span className="flex items-center gap-1 text-[11px] text-text-muted truncate">
+            <span className="flex items-center gap-1 text-[11px] text-text-muted min-w-0">
               <MapPin className="size-3 shrink-0" aria-hidden />
-              {occ.location}
+              <span className="truncate">{occ.location}</span>
             </span>
           )}
+          {occ.note && (
+            <span className="block text-[11px] text-info truncate">{occ.note}</span>
+          )}
         </span>
-        <span className="text-[11px] text-text-muted shrink-0 self-start">{occ.time}</span>
+        <span className="shrink-0">
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                onClick={() => onCancel(occ)}
+                aria-label={occ.special ? "Eliminar torn puntual" : "Anul·lar aquest dia"}
+                className="size-5 inline-flex items-center justify-center rounded text-text-subtle hover:text-danger hover:bg-danger-soft transition-colors"
+              >
+                <CalendarX className="size-3.5" aria-hidden />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent>
+              {occ.special ? "Eliminar torn puntual" : "Anul·lar aquest torn només aquest dia"}
+            </TooltipContent>
+          </Tooltip>
+        </span>
       </div>
 
       <div className="p-2 flex flex-col gap-1.5">

@@ -43,6 +43,18 @@ export interface Location {
   address?: string;
 }
 
+/** A one-off turn on a specific date (on top of the weekly layout). */
+export interface DateSlot {
+  id: string;
+  /** ISO date, YYYY-MM-DD. */
+  date: string;
+  /** Human-readable time range, e.g. "10:00–13:00". */
+  time: string;
+  locationId?: string;
+  /** Optional short note, e.g. "Fira de Sant Jordi". */
+  note?: string;
+}
+
 /** A recurring weekly slot definition. */
 export interface SlotDef {
   id: SlotId;
@@ -79,6 +91,10 @@ export interface Settings {
   weeklySchedules: WeeklySchedule[];
   /** Places available to the weekly layout. */
   locations: Location[];
+  /** One-off turns on specific dates. */
+  dateSlots: DateSlot[];
+  /** Keys of weekly-layout occurrences cancelled on their date. */
+  cancelledOccurrences: string[];
 }
 
 /** A weekly slot layout effective from a given month onwards. */
@@ -115,6 +131,10 @@ export interface Occurrence {
   locationId?: string;
   /** Location name, resolved for display. */
   location?: string;
+  /** True for a one-off turn on a specific date. */
+  special?: boolean;
+  /** Note of a one-off turn. */
+  note?: string;
   dateObj: Date;
   /** 1-based week of the month. */
   week: number;
@@ -182,6 +202,8 @@ export function defaultSettings(): Settings {
       { from: "", slots: DEFAULT_SLOT_DEFS.map((s) => ({ ...s })) },
     ],
     locations: [],
+    dateSlots: [],
+    cancelledOccurrences: [],
   };
 }
 
