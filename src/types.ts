@@ -56,6 +56,12 @@ export interface Settings {
   /** Orientative assignments per month, per status. */
   statusTarget: Record<Status, number>;
   /**
+   * Per status: when true, `statusTarget` is a hard monthly maximum — nobody
+   * of that status can be assigned beyond it (not even manually). When false
+   * it stays orientative (score penalty + warning).
+   */
+  statusStrictCap: Record<Status, boolean>;
+  /**
    * Versioned weekly slot layouts. Each version applies from its `from` month
    * until the next version starts, so changing the layout never rewrites the
    * structure of past (or current) months. Sorted by `from`, ascending.
@@ -155,6 +161,7 @@ export function defaultSettings(): Settings {
     seatsPerSlot: SEATS_PER_SLOT,
     statusPriority: { ...STATUS_PRIORITY },
     statusTarget: { ...STATUS_TARGET },
+    statusStrictCap: { PR: false, AC: false, AO: false, PN: false },
     weeklySchedules: [
       { from: "", slots: DEFAULT_SLOT_DEFS.map((s) => ({ ...s })) },
     ],

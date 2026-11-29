@@ -216,3 +216,49 @@ describe("autoAssignMonth", () => {
     }
   });
 });
+
+describe("strict monthly maximum per status", () => {
+  const occs = slotsOfMonth(MONTH);
+  /** AO target is 1 by default; seat x once, far from the tested turn. */
+  const planOnce = (): Database["plan"] => ({ [occs[0].key]: ["x"] });
+
+  it("is only a soft penalty when not strict", () => {
+    const x = person("x");
+    const ev = evaluate(db([x], planOnce()), x, occs[5], []);
+    expect(ev.ok).toBe(true);
+  });
+
+  it("hard-blocks (and locks override) once the maximum is reached", () => {
+    const x = person("x");
+    const d = db([x], planOnce());
+    d.settings.statusStrictCap.AO = true;
+    const ev = evaluate(d, x, occs[5], []);
+    expect(ev.ok).toBe(false);
+    expect(ev.locked).toBe(true);
+    expect(ev.hard.some((h) => h.includes("màxim"))).toBe(true);
+  });
+
+  it("only applies to the statuses that enable it", () => {
+    const x = person("x", { status: "AC" }); // AC target 3, not strict
+    const d = db([x], planOnce());
+    d.settings.statusStrictCap.AO = true;
+    expect(evaluate(d, x, occs[5], []).locked).toBeFalsy();
+  });
+
+  it("auto-assign never exceeds a strict maximum", () => {
+    const people = [
+      person("m1", { sex: "H", status: "PR" }),
+      person("m2", { sex: "H", status: "AO" }),
+      person("f1", { sex: "D", status: "AO" }),
+      person("f2", { sex: "D", status: "AO" }),
+      person("m3", { sex: "H", status: "AO" }),
+    ];
+    const d = db(people);
+    d.settings.statusStrictCap.AO = true;
+    const plan = autoAssignMonth(d, MONTH);
+    for (const p of people.filter((p) => p.status === "AO")) {
+      const n = Object.values(plan).filter((s) => s.includes(p.id)).length;
+      expect(n).toBeLessThanOrEqual(1);
+    }
+  });
+});

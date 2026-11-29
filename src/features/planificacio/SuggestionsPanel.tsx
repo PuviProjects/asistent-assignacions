@@ -97,14 +97,20 @@ function CandidateRow({
       >
         {ev.ok ? ev.reasons.slice(0, 3).join(" · ") : ev.hard.join(" · ")}
       </p>
-      <Button
-        variant={ev.ok ? "primary" : "outline"}
-        size="sm"
-        className="w-full mt-2"
-        onClick={() => onAssign(occKey, person.id)}
-      >
-        {ev.ok ? "Assignar" : "Assignar igualment"}
-      </Button>
+      {ev.locked ? (
+        <p className="mt-2 text-center text-[11px] font-medium text-text-subtle">
+          Màxim mensual estricte: no es pot assignar
+        </p>
+      ) : (
+        <Button
+          variant={ev.ok ? "primary" : "outline"}
+          size="sm"
+          className="w-full mt-2"
+          onClick={() => onAssign(occKey, person.id)}
+        >
+          {ev.ok ? "Assignar" : "Assignar igualment"}
+        </Button>
+      )}
     </div>
   );
 }
