@@ -85,7 +85,7 @@ function StatusNumberTable({
           {strict && onStrictChange && (
             <label
               className="inline-flex items-center gap-1.5 text-[12px] text-text-muted cursor-pointer select-none whitespace-nowrap"
-              title="Si està marcat, ningú d'aquest status podrà anar més vegades al mes que aquest número (ni manualment)."
+              title="Si està marcat, l'assignació automàtica i els suggeriments mai superaran aquest número al mes. Manualment es pot forçar, amb confirmació i avís."
             >
               <input
                 type="checkbox"
@@ -252,7 +252,7 @@ export function ConfiguracioView() {
               Objectiu mensual per status
             </span>
           }
-          description="Nombre de sortides al mes. Per defecte és orientatiu: en superar-lo es penalitza la persona i es mostra un avís. Si marques «Màxim estricte», ningú d'aquest status podrà superar-lo, ni manualment."
+          description="Nombre de sortides al mes. Per defecte és orientatiu: en superar-lo es penalitza la persona i es mostra un avís. Si marques «Màxim estricte», l'assignació automàtica i els suggeriments no el superaran mai; manualment es pot forçar, amb confirmació i avís."
         />
         <CardBody>
           <StatusNumberTable

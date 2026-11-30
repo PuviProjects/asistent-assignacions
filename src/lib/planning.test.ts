@@ -231,21 +231,31 @@ describe("strict monthly maximum per status", () => {
     expect(ev.ok).toBe(true);
   });
 
-  it("hard-blocks (and locks override) once the maximum is reached", () => {
+  it("blocks suggestions once the maximum is reached", () => {
     const x = person("x");
     const d = db([x], planOnce());
     d.settings.statusStrictCap.AO = true;
     const ev = evaluate(d, x, occs[5], []);
     expect(ev.ok).toBe(false);
-    expect(ev.locked).toBe(true);
     expect(ev.hard.some((h) => h.includes("màxim"))).toBe(true);
+    expect(suggestionsFor(d, occs[5]).some((s) => s.person.id === "x")).toBe(false);
   });
 
   it("only applies to the statuses that enable it", () => {
     const x = person("x", { status: "AC" }); // AC target 3, not strict
     const d = db([x], planOnce());
     d.settings.statusStrictCap.AO = true;
-    expect(evaluate(d, x, occs[5], []).locked).toBeFalsy();
+    expect(evaluate(d, x, occs[5], []).hard.some((h) => h.includes("màxim"))).toBe(false);
+  });
+
+  it("a manual override over the maximum is flagged as a warning", () => {
+    const x = person("x");
+    // Seated twice (manually forced) with a strict maximum of 1.
+    const d = db([x], { [occs[0].key]: ["x"], [occs[5].key]: ["x"] });
+    expect(slotWarnings(d, occs[5])).toEqual([]); // not strict: no slot warning
+    d.settings.statusStrictCap.AO = true;
+    expect(slotWarnings(d, occs[5])).toContain("x supera el màxim estricte (2/1)");
+    expect(seatFlags(d, occs[5], "x").some((f) => f.severity === "danger")).toBe(true);
   });
 
   it("auto-assign never exceeds a strict maximum", () => {

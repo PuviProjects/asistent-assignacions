@@ -25,11 +25,6 @@ export interface EvalResult {
   ok: boolean;
   /** Hard blocking reasons (rule violations). */
   hard: string[];
-  /**
-   * True when a hard block can't be overridden manually ("Assignar
-   * igualment"), e.g. a strict monthly maximum.
-   */
-  locked?: boolean;
   score: number;
   /** Soft notes explaining the score, for the UI. */
   reasons: string[];
@@ -247,9 +242,10 @@ export function evaluate(
   if (inSimultaneousTurn(db, occ, cand.id))
     hard.push("Ja és en un altre lloc a la mateixa hora");
   else if (inAdjacentTurn(db, occ, cand.id)) hard.push("Ja fa el torn del costat");
-  // Strict monthly maximum for the status (configurable): never exceeded.
-  const capped = !current.includes(cand.id) && strictCapReached(db, cand, mk);
-  if (capped) hard.push(strictCapReason(db, cand));
+  // Strict monthly maximum for the status (configurable): suggestions and
+  // auto-assign never exceed it; a manual "Assignar igualment" still can.
+  if (!current.includes(cand.id) && strictCapReached(db, cand, mk))
+    hard.push(strictCapReason(db, cand));
 
   const seated = current
     .map((id) => personById(db, id))
@@ -276,7 +272,7 @@ export function evaluate(
     }
   }
 
-  if (hard.length) return { ok: false, hard, score: -1, reasons, locked: capped };
+  if (hard.length) return { ok: false, hard, score: -1, reasons };
 
   // ---- preference scoring ----
   score += statusPriority[cand.status];
@@ -383,6 +379,13 @@ export function slotWarnings(db: Database, occ: Occurrence): string[] {
     if (!seated.some((s) => STATUS_RANK[s.status] > STATUS_RANK.PN)) {
       w.push(pn.nom + " (PN) sense acompanyant de status superior");
     }
+  }
+  const mk = monthKey(occ.dateObj);
+  for (const s of seated) {
+    if (!hasStrictCap(db, s)) continue;
+    const max = db.settings.statusTarget[s.status];
+    const used = countThisMonth(db, mk, s.id);
+    if (used > max) w.push(`${s.nom} supera el màxim estricte (${used}/${max})`);
   }
   for (let i = 0; i < seated.length; i++) {
     for (let j = i + 1; j < seated.length; j++) {

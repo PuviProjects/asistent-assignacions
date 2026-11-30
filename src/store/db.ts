@@ -10,12 +10,7 @@ import {
   type SlotDef,
 } from "@/types";
 import { monthKey } from "@/lib/dates";
-import {
-  autoAssignMonth,
-  occMonthKey,
-  personById,
-  strictCapReached,
-} from "@/lib/planning";
+import { autoAssignMonth } from "@/lib/planning";
 import {
   cancelFrom,
   locationInUse,
@@ -52,7 +47,10 @@ interface DbStore extends Database {
   setOffMonth: (mk: string, pid: string, slotKeys: string[], off: boolean) => void;
 
   /* ---- planning ---- */
-  /** Seat someone. Returns false if refused (full, already there, strict cap). */
+  /**
+   * Seat someone. Returns false if refused (turn full or already there). A
+   * strict monthly maximum doesn't refuse: the UI confirms the override.
+   */
   seatPerson: (occKey: string, pid: string) => boolean;
   unseatPerson: (occKey: string, pid: string) => void;
   /** Move a seated person to another slot, or swap with the target person. */
@@ -184,10 +182,6 @@ export const useDb = create<DbStore>()(
         const cur = state.plan[occKey] ?? [];
         if (cur.length >= state.settings.seatsPerSlot || cur.includes(pid))
           return false;
-        const person = personById(state, pid);
-        // A strict monthly maximum can't be overridden, not even manually.
-        if (person && strictCapReached(state, person, occMonthKey(occKey)))
-          return false;
         set({ plan: { ...state.plan, [occKey]: [...cur, pid] } });
         return true;
       },
@@ -208,16 +202,6 @@ export const useDb = create<DbStore>()(
         if (!source.includes(from.pid)) return false;
         if (target.includes(from.pid)) return false;
         if (to.pid && source.includes(to.pid)) return false;
-        // Moving within a month keeps everyone's monthly count; across months
-        // the person arriving must not exceed a strict monthly maximum.
-        const fromMk = occMonthKey(from.occKey);
-        const toMk = occMonthKey(to.occKey);
-        if (fromMk !== toMk) {
-          const mover = personById(state, from.pid);
-          if (mover && strictCapReached(state, mover, toMk)) return false;
-          const other = to.pid ? personById(state, to.pid) : undefined;
-          if (other && strictCapReached(state, other, fromMk)) return false;
-        }
         if (to.pid) {
           // Swap the two people across slots.
           if (!target.includes(to.pid)) return false;
