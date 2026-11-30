@@ -16,8 +16,8 @@ import {
   occMonthKey,
   personById,
   slotWarnings,
+  countThisMonth,
   strictCapReached,
-  strictCapReason,
 } from "@/lib/planning";
 import { shiftMonth, monthKey } from "@/lib/dates";
 import { monthSlots } from "@/lib/schedule";
@@ -89,14 +89,28 @@ export function PlanificacioView() {
     [people, monthAvail, plan, settings],
   );
 
-  /** Toast why a strict monthly maximum refused a seat change. */
-  function explainCap(pid: string, mk: string) {
-    const p = personById(db, pid);
-    if (p && strictCapReached(db, p, mk)) {
-      toast.error(`No es pot assignar ${p.nom}`, strictCapReason(db, p));
-      return true;
+  /**
+   * People who would go over their strict monthly maximum by joining month
+   * `mk`. Each entry is a ready-to-read line for the confirmation.
+   */
+  function capOverrides(pids: { pid: string; mk: string }[]): string[] {
+    const lines: string[] = [];
+    for (const { pid, mk } of pids) {
+      const p = personById(db, pid);
+      if (p && strictCapReached(db, p, mk)) {
+        const max = db.settings.statusTarget[p.status];
+        lines.push(`${p.nom}: ja va ${countThisMonth(db, mk, pid)}× (màxim estricte ${max})`);
+      }
     }
-    return false;
+    return lines;
+  }
+
+  /** Ask before overriding a strict maximum. True to go ahead. */
+  function confirmOverride(lines: string[]): boolean {
+    if (!lines.length) return true;
+    return window.confirm(
+      `Superaria el màxim mensual estricte:\n\n${lines.join("\n")}\n\nVols assignar igualment?`,
+    );
   }
 
   /** Download the planned month as a PDF grid to share. */
@@ -129,22 +143,33 @@ export function PlanificacioView() {
   }
 
   function handleSeat(occKey: string, pid: string) {
-    if (!seatPerson(occKey, pid) && !explainCap(pid, occMonthKey(occKey))) {
+    const over = capOverrides([{ pid, mk: occMonthKey(occKey) }]);
+    if (!confirmOverride(over)) return;
+    if (!seatPerson(occKey, pid)) {
       toast.error("No s'ha pogut assignar");
+      return;
     }
+    if (over.length) toast.warning("Assignat per sobre del màxim estricte", over.join(" · "));
   }
 
   function handleMove(
     from: { occKey: string; pid: string },
     to: { occKey: string; pid?: string },
   ) {
-    if (moveSeat(from, to)) return;
+    // Within a month nobody's count changes; across months whoever arrives
+    // may go over a strict maximum, so confirm first.
     const fromMk = occMonthKey(from.occKey);
     const toMk = occMonthKey(to.occKey);
-    if (fromMk !== toMk) {
-      if (explainCap(from.pid, toMk)) return;
-      if (to.pid && explainCap(to.pid, fromMk)) return;
-    }
+    const over =
+      fromMk === toMk
+        ? []
+        : capOverrides([
+            { pid: from.pid, mk: toMk },
+            ...(to.pid ? [{ pid: to.pid, mk: fromMk }] : []),
+          ]);
+    if (!confirmOverride(over)) return;
+    if (moveSeat(from, to) && over.length)
+      toast.warning("Mogut per sobre del màxim estricte", over.join(" · "));
   }
 
   const [month, setMonth] = useState<Date>(nextMonth);
